@@ -280,6 +280,157 @@ describe('WP-132: invite teammates by email', () => {
     }, 30000);
   });
 
+  describe('claim: silently accept every pending invite for my verified email', () => {
+    const asPersona = async (persona) =>
+      axios.create({
+        baseURL: KONG_URL,
+        headers: { Authorization: `Bearer ${await persona.getToken()}` },
+        validateStatus: () => true
+      });
+    const invite = (pid, email, role) =>
+      admin.post(`/api/v1/projects/${pid}/invites`, { email, role });
+    const inviteStatus = async (pid, inviteId) => {
+      const list = await admin.get(`/api/v1/projects/${pid}/invites`);
+      return list.data.data.find((i) => i._id === inviteId);
+    };
+
+    it('claims a pending invite: joined has the project at the invited role, and the invite is now accepted', async () => {
+      const email = `wp-claim-one-${runId}@example.invalid`;
+      const created = await invite(projectMongoId, email, 'contributor');
+      expect(created.status).toBe(201);
+      const persona = await createTestPersona('claim-one', { email });
+      try {
+        const client = await asPersona(persona);
+        const resp = await client.post('/api/v1/invites/claim');
+        expect(resp.status).toBe(200);
+        expect(resp.data.success).toBe(true);
+        expect(resp.data.data.joined).toEqual([
+          { projectId, projectName: `WP-132 project ${runId}`, role: 'contributor' }
+        ]);
+
+        const found = await inviteStatus(projectMongoId, created.data.data._id);
+        expect(found.status).toBe('accepted');
+        expect(found.acceptedBy).toBe(persona.sub);
+
+        // The project list is org-scoped: claiming must also join the org.
+        const list = await client.get('/api/v1/projects');
+        expect(list.status).toBe(200);
+        expect(list.data.data.some((p) => p.id === projectId)).toBe(true);
+      } finally {
+        await persona.cleanup();
+      }
+    }, 90000);
+
+    it('claims two invites to two projects in one call (joined.length === 2)', async () => {
+      const proj2 = await admin.post('/api/v1/projects', {
+        name: `WP-132 claim project two ${runId}`,
+        key: `wp132q${String(runId).slice(-6)}`,
+        organizationId: orgId
+      });
+      expect(proj2.status).toBe(201);
+      trackProject(proj2.data.data.id);
+
+      const email = `wp-claim-two-${runId}@example.invalid`;
+      expect((await invite(projectMongoId, email, 'viewer')).status).toBe(201);
+      expect((await invite(proj2.data.data._id, email, 'manager')).status).toBe(201);
+      const persona = await createTestPersona('claim-two', { email });
+      try {
+        const client = await asPersona(persona);
+        const resp = await client.post('/api/v1/invites/claim');
+        expect(resp.status).toBe(200);
+        expect(resp.data.data.joined.length).toBe(2);
+        const byId = Object.fromEntries(resp.data.data.joined.map((j) => [j.projectId, j.role]));
+        expect(byId[projectId]).toBe('viewer');
+        expect(byId[proj2.data.data.id]).toBe('manager');
+      } finally {
+        await persona.cleanup();
+      }
+    }, 90000);
+
+    it('skips an expired invite (backdateInvite): joined is [], invite stays pending', async () => {
+      const email = `wp-claim-expired-${runId}@example.invalid`;
+      const created = await invite(projectMongoId, email, 'viewer');
+      expect(created.status).toBe(201);
+      backdateInvite(created.data.data._id, 60 * 60 * 1000);
+      const persona = await createTestPersona('claim-expired', { email });
+      try {
+        const resp = await (await asPersona(persona)).post('/api/v1/invites/claim');
+        expect(resp.status).toBe(200);
+        expect(resp.data.data.joined).toEqual([]);
+        const found = await inviteStatus(projectMongoId, created.data.data._id);
+        expect(found.status).toBe('pending');
+      } finally {
+        await persona.cleanup();
+      }
+    }, 90000);
+
+    it('skips a revoked invite', async () => {
+      const email = `wp-claim-revoked-${runId}@example.invalid`;
+      const created = await invite(projectMongoId, email, 'viewer');
+      expect(created.status).toBe(201);
+      const revoke = await admin.delete(
+        `/api/v1/projects/${projectMongoId}/invites/${created.data.data._id}`
+      );
+      expect(revoke.status).toBe(200);
+      const persona = await createTestPersona('claim-revoked', { email });
+      try {
+        const resp = await (await asPersona(persona)).post('/api/v1/invites/claim');
+        expect(resp.status).toBe(200);
+        expect(resp.data.data.joined).toEqual([]);
+      } finally {
+        await persona.cleanup();
+      }
+    }, 90000);
+
+    it('does not demote: an existing admin with a pending viewer invite stays admin', async () => {
+      const email = `wp-claim-admin-${runId}@example.invalid`;
+      // Invite first: createInvite refuses addresses that are already members.
+      expect((await invite(projectMongoId, email, 'viewer')).status).toBe(201);
+      const persona = await createTestPersona('claim-admin', { email });
+      try {
+        const add = await admin.post(`/api/v1/projects/${projectMongoId}/members`, {
+          userId: persona.sub,
+          role: 'admin'
+        });
+        expect(add.status).toBe(200);
+        const resp = await (await asPersona(persona)).post('/api/v1/invites/claim');
+        expect(resp.status).toBe(200);
+        expect(resp.data.data.joined.length).toBe(1);
+        const proj = await admin.get(`/api/v1/projects/${projectMongoId}`);
+        expect(proj.data.data.members.find((m) => m.userId === persona.sub).role).toBe('admin');
+      } finally {
+        await persona.cleanup();
+      }
+    }, 90000);
+
+    it('is idempotent: a second claim returns joined: []', async () => {
+      const email = `wp-claim-twice-${runId}@example.invalid`;
+      expect((await invite(projectMongoId, email, 'viewer')).status).toBe(201);
+      const persona = await createTestPersona('claim-twice', { email });
+      try {
+        const client = await asPersona(persona);
+        const first = await client.post('/api/v1/invites/claim');
+        expect(first.data.data.joined.length).toBe(1);
+        const second = await client.post('/api/v1/invites/claim');
+        expect(second.status).toBe(200);
+        expect(second.data.data.joined).toEqual([]);
+      } finally {
+        await persona.cleanup();
+      }
+    }, 90000);
+
+    it('a persona with no invites gets 200 { joined: [] }', async () => {
+      const persona = await createTestPersona('claim-none');
+      try {
+        const resp = await (await asPersona(persona)).post('/api/v1/invites/claim');
+        expect(resp.status).toBe(200);
+        expect(resp.data).toEqual({ success: true, data: { joined: [] } });
+      } finally {
+        await persona.cleanup();
+      }
+    }, 60000);
+  });
+
   describe('revoked tokens are rejected', () => {
     it('revoking a pending invite makes its token unusable (410)', async () => {
       const email = `wp132-revoked-${runId}@example.invalid`;

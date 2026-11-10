@@ -1,6 +1,6 @@
 const express = require('express');
 const { initKeycloak } = require('@srckube/service-core');
-const { acceptInvite } = require('../controllers/invites');
+const { acceptInvite, claimInvites } = require('../controllers/invites');
 
 const keycloak = initKeycloak();
 const router = express.Router();
@@ -17,6 +17,8 @@ const router = express.Router();
 // must hash to a pending, unexpired invite, AND the caller's own verified token
 // must carry the email address the invite was sent to. So the authorisation
 // decision is "do you hold this address", not "are you already a member".
+// Silent claim of every pending invite for the caller's verified email.
+router.route('/claim').post(keycloak.protect(), claimInvites);
 router.route('/accept').post(keycloak.protect(), acceptInvite);
 
 module.exports = router;

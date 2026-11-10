@@ -535,6 +535,34 @@ paths:
                       keyId: { type: string }
                       projectId: { type: integer }
                       scopes: { type: array, items: { type: string } }
+  /api/v1/invites/claim:
+    post:
+      summary: >
+        Silently accept every pending, unexpired invitation addressed to the
+        caller's verified email. Called on login. Not project-scoped. No email,
+        or email_verified === false, yields an empty list rather than an error.
+        Revoked, expired and archived-project invites are skipped.
+      responses:
+        '200':
+          description: Projects joined by this call (empty when nothing was pending).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, enum: [true] }
+                  data:
+                    type: object
+                    properties:
+                      joined:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            projectId: { type: integer }
+                            projectName: { type: string }
+                            role: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized401Kong' }
   /api/v1/users/kcUser:
     get:
       summary: >

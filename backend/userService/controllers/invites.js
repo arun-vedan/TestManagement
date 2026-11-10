@@ -248,6 +248,62 @@ exports.revokeInvite = asyncHandler(async (req, res, next) => {
   res.status(200).json({ success: true, data: publicInvite(invite) });
 });
 
+// Shared by accept and claim so both grant exactly the same access: project
+// membership (raise-only), org membership, invite bookkeeping and the audit
+// entry. `via` records which door the member came through.
+// Returns null when the project is missing or archived; callers decide whether
+// that is an error (accept: 410) or a silent skip (claim).
+async function applyInvite(req, invite, callerSub, via, loadedProject) {
+  const project = loadedProject || (await Project.findOne({ id: invite.projectId }));
+  if (!project || project.status === 'archived') {
+    return null;
+  }
+
+  const existing = project.members.find((m) => m.userId === callerSub);
+  if (!existing) {
+    project.members.push({ userId: callerSub, role: invite.role });
+  } else if (existing.role !== invite.role) {
+    // Already a member at a different role, which happens when someone is
+    // added directly and invited around the same time.
+    //
+    // The invite only ever RAISES a role, never lowers one. Accepting a
+    // 'viewer' invite must not silently demote an existing admin: the person
+    // clicking the link would be downgrading themselves with no warning, and a
+    // stale invite sent before a promotion would undo it.
+    //
+    // ROLES is ordered most-privileged-first, so a lower index is a higher
+    // privilege. That ordering is incidental to the array's purpose, so it is
+    // converted to an explicit rank here rather than compared inline — a
+    // future reorder of ROLES must not silently turn this into a demotion.
+    const privilegeRank = (r) => ROLES.indexOf(r); // 0 = admin, highest
+    if (privilegeRank(invite.role) < privilegeRank(existing.role)) {
+      existing.role = invite.role;
+    }
+  }
+  await project.save();
+
+  // Project membership alone is invisible: GET /api/v1/projects is scoped by
+  // ORGANIZATION membership, so without this the invitee lands in a project
+  // they cannot list. Never changes an existing org role.
+  await ensureOrgMember(project.organizationId, callerSub);
+
+  invite.status = 'accepted';
+  invite.acceptedBy = callerSub;
+  invite.acceptedAt = new Date();
+  await invite.save();
+
+  await audit(req, {
+    entityType: 'project_member',
+    entityId: callerSub,
+    action: 'member_add',
+    after: { userId: callerSub, role: invite.role, via, inviteId: String(invite._id) },
+    projectId: project.id,
+    organizationId: project.organizationId
+  });
+
+  return { projectId: project.id, projectName: project.name, role: invite.role };
+}
+
 // @desc      Accept an invitation
 // @route     POST /api/v1/invites/accept
 // @access    Private (Keycloak) — authenticated, but deliberately NOT
@@ -317,50 +373,44 @@ exports.acceptInvite = asyncHandler(async (req, res, next) => {
     return next(new ErrorResponse('The project for this invitation has been archived', 410));
   }
 
-  const existing = project.members.find((m) => m.userId === callerSub);
-  if (!existing) {
-    project.members.push({ userId: callerSub, role: invite.role });
-  } else if (existing.role !== invite.role) {
-    // Already a member at a different role, which happens when someone is
-    // added directly and invited around the same time.
-    //
-    // The invite only ever RAISES a role, never lowers one. Accepting a
-    // 'viewer' invite must not silently demote an existing admin: the person
-    // clicking the link would be downgrading themselves with no warning, and a
-    // stale invite sent before a promotion would undo it.
-    //
-    // ROLES is ordered most-privileged-first, so a lower index is a higher
-    // privilege. That ordering is incidental to the array's purpose, so it is
-    // converted to an explicit rank here rather than compared inline — a
-    // future reorder of ROLES must not silently turn this into a demotion.
-    const privilegeRank = (r) => ROLES.indexOf(r); // 0 = admin, highest
-    if (privilegeRank(invite.role) < privilegeRank(existing.role)) {
-      existing.role = invite.role;
-    }
-  }
-  await project.save();
-
-  // Project membership alone is invisible: GET /api/v1/projects is scoped by
-  // ORGANIZATION membership, so without this the invitee lands in a project
-  // they cannot list. Never changes an existing org role.
-  await ensureOrgMember(project.organizationId, callerSub);
-
-  invite.status = 'accepted';
-  invite.acceptedBy = callerSub;
-  invite.acceptedAt = new Date();
-  await invite.save();
-
-  await audit(req, {
-    entityType: 'project_member',
-    entityId: callerSub,
-    action: 'member_add',
-    after: { userId: callerSub, role: invite.role, via: 'invite', inviteId: String(invite._id) },
-    projectId: project.id,
-    organizationId: project.organizationId
-  });
-
+  const joined = await applyInvite(req, invite, callerSub, 'invite', project);
   res.status(200).json({
     success: true,
-    data: { projectId: project.id, projectName: project.name, role: invite.role }
+    data: joined
   });
+});
+
+// @desc      Accept every pending invitation addressed to the caller's email
+// @route     POST /api/v1/invites/claim
+// @access    Private (Keycloak), not project-scoped (same reason as accept)
+//
+// Runs on every login, so "nothing to claim" is a normal 200, never an error.
+// The binding is the same as accept's: the caller's own token must carry the
+// invited address, and it must not be flagged unverified.
+exports.claimInvites = asyncHandler(async (req, res, next) => {
+  const claims = req.kauth?.grant?.access_token?.content || {};
+  const callerSub = claims.sub;
+  if (!callerSub) {
+    return next(new ErrorResponse('Not authenticated', 401));
+  }
+  const callerEmail = claims.email ? String(claims.email).toLowerCase() : null;
+  if (!callerEmail || claims.email_verified === false) {
+    return res.status(200).json({ success: true, data: { joined: [] } });
+  }
+
+  const invites = await Invite.find({
+    email: callerEmail,
+    status: 'pending',
+    expiresAt: { $gt: new Date() }
+  }).sort({ createdAt: 1 });
+
+  const joined = [];
+  for (const invite of invites) {
+    // Missing/archived projects yield null and are skipped; the invite stays
+    // pending rather than being consumed by a project nobody can use.
+    const result = await applyInvite(req, invite, callerSub, 'invite_claim');
+    if (result) joined.push(result);
+  }
+
+  res.status(200).json({ success: true, data: { joined } });
 });
