@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import Home from '../home';
 import { claimInvites, getProjects } from '../../api/projectApi';
@@ -9,9 +10,13 @@ jest.mock('../../api/axios', () => ({
     __esModule: true,
     default: { get: jest.fn(), post: jest.fn(), put: jest.fn(), delete: jest.fn() }
 }));
+const mockKeycloak: { tokenParsed?: { sub?: string } } = { tokenParsed: { sub: 'me' } };
 jest.mock('../../keycloak', () => ({
     __esModule: true,
-    default: { tokenParsed: { sub: 'me' } }
+    // Lazy getter: the factory runs at import time, before mockKeycloak is initialised.
+    get default() {
+        return mockKeycloak;
+    }
 }));
 jest.mock('../../api/projectApi', () => {
     const actual = jest.requireActual('../../api/projectApi');
@@ -48,6 +53,7 @@ beforeEach(() => {
     jest.clearAllMocks();
     window.localStorage.clear();
     mockClaim.mockResolvedValue([]);
+    mockKeycloak.tokenParsed = { sub: 'me' };
 });
 
 describe('Home resolver', () => {
@@ -91,8 +97,50 @@ describe('Home resolver', () => {
         renderHome();
         await screen.findByTestId('where');
         expect(mockClaim.mock.invocationCallOrder[0]).toBeLessThan(mockProjects.mock.invocationCallOrder[0]);
+    });
+
+    it('runs claim and projects exactly once under StrictMode', async () => {
+        mockProjects.mockResolvedValue([project(5, ['me'])]);
+        render(
+            <React.StrictMode>
+                <MemoryRouter initialEntries={['/']}>
+                    <Routes>
+                        <Route path="/" element={<Home />} />
+                        <Route path="*" element={<Where />} />
+                    </Routes>
+                </MemoryRouter>
+            </React.StrictMode>
+        );
+        expect(await screen.findByTestId('where')).toHaveTextContent('/projects/5/dashboard');
         expect(mockClaim).toHaveBeenCalledTimes(1);
         expect(mockProjects).toHaveBeenCalledTimes(1);
+    });
+
+    it('getProjects failure shows an error (no /welcome), and Try again recovers', async () => {
+        const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+        mockProjects.mockRejectedValueOnce(new Error('boom'));
+        renderHome();
+        expect(await screen.findByText("We couldn't load your projects.")).toBeInTheDocument();
+        expect(screen.queryByTestId('where')).not.toBeInTheDocument();
+
+        mockProjects.mockResolvedValue([project(5, ['me'])]);
+        fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+        expect(await screen.findByTestId('where')).toHaveTextContent('/projects/5/dashboard');
+        expect(mockClaim).toHaveBeenCalledTimes(1);
+        spy.mockRestore();
+    });
+
+    it('no sub on the token → /welcome', async () => {
+        mockKeycloak.tokenParsed = undefined;
+        mockProjects.mockResolvedValue([project(5, ['me'])]);
+        renderHome();
+        expect(await screen.findByTestId('where')).toHaveTextContent('/welcome');
+    });
+
+    it('?next=//evil falls back to /dashboard', async () => {
+        mockProjects.mockResolvedValue([project(5, ['me'])]);
+        renderHome('/?next=%2F%2Fevil');
+        expect(await screen.findByTestId('where')).toHaveTextContent('/projects/5/dashboard');
     });
 
     it('?next=/settings/members is preserved', async () => {

@@ -118,3 +118,35 @@ describe('MainDrawer (WP-078 Part A) — retained destinations only', () => {
         expect(screen.getByTestId('landed-projects')).toBeInTheDocument();
     });
 });
+
+describe('MainDrawer project links outside a project route', () => {
+    function renderAt(path: string) {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        return render(
+            <QueryClientProvider client={client}>
+                <MemoryRouter initialEntries={[path]}>
+                    <Routes>
+                        <Route path="/projects" element={<MainDrawer><div /></MainDrawer>} />
+                        <Route path="/projects/:projectId/dashboard" element={<MainDrawer><div /></MainDrawer>} />
+                    </Routes>
+                </MemoryRouter>
+            </QueryClientProvider>,
+        );
+    }
+
+    it('routes project links through Home when the route has no :projectId', () => {
+        renderAt('/projects');
+        const href = (name: string) => screen.getByRole('link', { name }).getAttribute('href');
+        expect(href('Home')).toBe('/?next=%2Fdashboard');
+        expect(href('Workbench')).toBe('/?next=%2Fworkbench%2Ftestcases');
+        expect(href('Reports')).toBe('/?next=%2Freports');
+        expect(href('Settings')).toBe('/?next=%2Fsettings');
+        expect(href('Projects')).toBe('/projects');
+    });
+
+    it('keeps direct project-scoped links inside a project route', () => {
+        renderAt('/projects/7/dashboard');
+        expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/projects/7/dashboard');
+        expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/projects/7/settings');
+    });
+});

@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ThemeProvider } from '@mui/material';
 import theme from '../../../Theme/theme';
 import Dashboard from '../index';
@@ -130,5 +130,23 @@ describe('Dashboard role gating', () => {
         expect(screen.getByText(/You don't have access to this project/)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Go to my projects' })).toBeInTheDocument();
         expect(screen.queryByText('My work')).not.toBeInTheDocument();
+    });
+
+    it('"Go to my projects" navigates to "/"', () => {
+        mockUsePermissions.mockReturnValue({ role: null, isLoading: false, isError: false, can: () => false });
+        render(
+            <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+                <ThemeProvider theme={theme}>
+                    <MemoryRouter initialEntries={['/projects/1/dashboard']}>
+                        <Routes>
+                            <Route path="/projects/1/dashboard" element={<Dashboard />} />
+                            <Route path="/" element={<div data-testid="at-home">home</div>} />
+                        </Routes>
+                    </MemoryRouter>
+                </ThemeProvider>
+            </QueryClientProvider>
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Go to my projects' }));
+        expect(screen.getByTestId('at-home')).toBeInTheDocument();
     });
 });

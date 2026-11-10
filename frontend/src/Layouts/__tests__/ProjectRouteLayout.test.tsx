@@ -79,6 +79,7 @@ describe('ProjectRouteLayout (WP-044)', () => {
             </MemoryRouter>
         );
         expect(screen.getByTestId('home-landed')).toBeInTheDocument();
+        expect(getCurrentProjectId()).toBe(DEFAULT_PROJECT_ID);
     });
 
     it('remembers a valid :projectId as the last-used project', () => {

@@ -221,6 +221,11 @@ export default function MainDrawer({ children, fillHeight = false }: LayoutProps
   // route -- see this file's own header comment.
   const projectId = projectIdParam ? Number(projectIdParam) : getCurrentProjectId();
   const base = `/projects/${projectId}`;
+  // Outside a /projects/:projectId route the fallback above can be project 1,
+  // which the user may not belong to, so project links go through Home, which
+  // picks a project they do.
+  const projectTo = (path: string) =>
+    projectIdParam ? `${base}${path}` : `/?next=${encodeURIComponent(path)}`;
 
   const handleDrawerOpen = () => {
     setOpen(true);
@@ -231,7 +236,7 @@ export default function MainDrawer({ children, fillHeight = false }: LayoutProps
   };
 
   const navItems: NavItem[] = [
-    { key: 'Home', label: 'Home', to: `${base}/dashboard`, icon: <HomeIcon />, selected: (p) => p === `${base}/dashboard` },
+    { key: 'Home', label: 'Home', to: projectTo('/dashboard'), icon: <HomeIcon />, selected: (p) => p === `${base}/dashboard` },
     // WP-F19 -- the workbench had NO drawer entry at all. WP-078's split gave
     // the drawer the job of answering "which AREA of the app am I in", then
     // never added an area entry for the one where all the test work happens:
@@ -242,10 +247,10 @@ export default function MainDrawer({ children, fillHeight = false }: LayoutProps
     // entries WP-078 deliberately removed -- those duplicated rail entries
     // under mismatched labels, which is the confusion that decision fixed and
     // this does not reintroduce. Lands on module 1; the rail takes over there.
-    { key: 'Workbench', label: 'Workbench', to: `${base}/workbench/testcases`, icon: <GridViewIcon />, selected: (p) => p.startsWith(`${base}/workbench`) },
+    { key: 'Workbench', label: 'Workbench', to: projectTo('/workbench/testcases'), icon: <GridViewIcon />, selected: (p) => p.startsWith(`${base}/workbench`) },
     { key: 'Projects', label: 'Projects', to: '/projects', icon: <FolderIcon />, selected: (p) => p === '/projects' },
-    { key: 'Reports', label: 'Reports', to: `${base}/reports`, icon: <AssessmentIcon />, selected: (p) => p === `${base}/reports` },
-    { key: 'Settings', label: 'Settings', to: `${base}/settings`, icon: <SettingsIcon />, selected: (p) => p.startsWith(`${base}/settings`) },
+    { key: 'Reports', label: 'Reports', to: projectTo('/reports'), icon: <AssessmentIcon />, selected: (p) => p === `${base}/reports` },
+    { key: 'Settings', label: 'Settings', to: projectTo('/settings'), icon: <SettingsIcon />, selected: (p) => p.startsWith(`${base}/settings`) },
   ];
 
   return (
