@@ -188,6 +188,19 @@ describe('WP-132: invite teammates by email', () => {
       expect(member.role).toBe('contributor');
     }, 90000);
 
+    it('after accepting, the invitee sees the project in GET /api/v1/projects', async () => {
+      // The project list is ORGANIZATION-scoped, so project membership alone
+      // left an invitee with an empty list. Accepting must also join the org.
+      const inviteeClient = axios.create({
+        baseURL: KONG_URL,
+        headers: { Authorization: `Bearer ${await persona.getToken()}` },
+        validateStatus: () => true
+      });
+      const list = await inviteeClient.get('/api/v1/projects');
+      expect(list.status).toBe(200);
+      expect(list.data.data.some((p) => p.id === projectId)).toBe(true);
+    }, 60000);
+
     it('and can actually use the project -- a contributor-level write succeeds', async () => {
       // Membership that does not grant access would satisfy the letter of the
       // acceptance and none of its intent.

@@ -11,6 +11,7 @@ const Invite = require('../models/Invite');
 const { Project } = require('../models/Project');
 const { keycloakUserByEmail } = require('../utils/keycloakAdmin');
 const { requiresAdminActor } = require('./projects');
+const { ensureOrgMember } = require('../utils/orgMembership');
 
 // WP-132 — invite a teammate by email.
 //
@@ -338,6 +339,11 @@ exports.acceptInvite = asyncHandler(async (req, res, next) => {
     }
   }
   await project.save();
+
+  // Project membership alone is invisible: GET /api/v1/projects is scoped by
+  // ORGANIZATION membership, so without this the invitee lands in a project
+  // they cannot list. Never changes an existing org role.
+  await ensureOrgMember(project.organizationId, callerSub);
 
   invite.status = 'accepted';
   invite.acceptedBy = callerSub;
