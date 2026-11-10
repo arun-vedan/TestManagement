@@ -163,16 +163,13 @@ async function keycloakAccountUpdateNames(userBearerToken, { firstName, lastName
   const url = `${keycloakAdminBaseUrl()}/realms/${process.env.KeyCloak_Realm || 'srckube'}/account`;
   const headers = { Authorization: `Bearer ${userBearerToken}` };
   // Keycloak validates the token's `iss` against the host the request arrived
-  // on. We call it over the docker network (keycloak:8080) but the token was
-  // minted for the public host (see keycloakAdminBaseUrl), so without this the
-  // account API answers 401 to a perfectly good token. Present the issuer's
-  // own host, taken from the already-verified token; no Keycloak config change.
-  try {
-    const iss = JSON.parse(Buffer.from(userBearerToken.split('.')[1], 'base64').toString()).iss;
-    headers.Host = new URL(iss).host;
-  } catch (e) {
-    /* undecodable token: let Keycloak reject it */
-  }
+  // on. We call it over the docker network (keycloak:8080) but tokens are
+  // minted for the public host KeyCloak_URI (see keycloakAdminBaseUrl), so
+  // without this the account API answers 401 to a perfectly good token.
+  // Present that configured host. Throws if it is unset or invalid, which the
+  // caller reports as a 502 rather than sending a request doomed to 401.
+  if (!process.env.KeyCloak_URI) throw new Error('KeyCloak_URI is not configured');
+  headers.Host = new URL(process.env.KeyCloak_URI).host;
   const current = await axios.get(url, { headers });
   await axios.post(
     url,

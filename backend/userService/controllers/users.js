@@ -2,7 +2,7 @@ const { ErrorResponse, asyncHandler } = require('@srckube/service-core');
 const { Project } = require('../models/Project');
 const Organization = require('../models/Organization');
 const { toDisplayIdentity, sharesTenantWith } = require('../utils/identityVisibility');
-const { keycloakUserById, keycloakUsersByUsername, keycloakAccountUpdateNames } =require('../utils/keycloakAdmin');
+const { keycloakUserById, keycloakUsersByUsername, keycloakAccountUpdateNames } = require('../utils/keycloakAdmin');
 const Redis = require('ioredis');
 const dotenv = require('dotenv');
 dotenv.config({ path: './config/config.env' });
@@ -214,17 +214,19 @@ exports.updateMe = asyncHandler(async (req, res, next) => {
   // Only these two fields are read; email and anything else in the body is
   // ignored, never forwarded.
   const body = req.body || {};
-  if (typeof body.firstName !== 'string' || (body.lastName != null && typeof body.lastName !== 'string')) {
-    return next(new ErrorResponse('firstName and lastName must be strings', 400));
+  // Both names are required: the realm's user profile refuses an empty
+  // lastName, so we say so locally rather than after a Keycloak round trip.
+  for (const field of ['firstName', 'lastName']) {
+    if (typeof body[field] !== 'string') {
+      return next(new ErrorResponse(`${field} is required and must be a string`, 400));
+    }
+    const len = body[field].trim().length;
+    if (len < 1 || len > 100) {
+      return next(new ErrorResponse(`${field} must be 1-100 characters`, 400));
+    }
   }
   const firstName = body.firstName.trim();
-  const lastName = (body.lastName || '').trim();
-  if (firstName.length < 1 || firstName.length > 100) {
-    return next(new ErrorResponse('firstName must be 1-100 characters', 400));
-  }
-  if (lastName.length > 100) {
-    return next(new ErrorResponse('lastName must be at most 100 characters', 400));
-  }
+  const lastName = body.lastName.trim();
 
   // The caller's own token, forwarded: the account API can only edit its owner.
   const bearer = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
@@ -232,19 +234,30 @@ exports.updateMe = asyncHandler(async (req, res, next) => {
     await keycloakAccountUpdateNames(bearer, { firstName, lastName });
   } catch (err) {
     const status = err.response?.status;
-    const detail = typeof err.response?.data === 'string' ? err.response.data : JSON.stringify(err.response?.data);
-    console.error(`keycloak account update failed: ${status} ${detail}`);
-    // Keycloak's user profile enforces its own rules (the realm requires a
-    // non-empty lastName). That is the caller's input being refused, not an
-    // outage, so say so instead of a 502.
-    if (status === 400 && err.response?.data?.field) {
-      return next(new ErrorResponse(`${err.response.data.field} is required by the identity provider`, 400));
+    const data = err.response?.data;
+    // Keycloak reports one error as {field, errorMessage} or several as
+    // {errors: [...]}. Any 400 is the caller's input being refused by the user
+    // profile, not an outage.
+    const problems = Array.isArray(data?.errors) ? data.errors : data?.field ? [data] : [];
+    // Field names and status only: error params can echo submitted values.
+    console.error(
+      `keycloak account update failed: status=${status ?? err.code ?? 'none'} fields=${problems.map((p) => p.field).join(',')} ${status ? '' : err.message}`
+    );
+    if (status === 400) {
+      const detail = problems.map((p) => `${p.field}: ${p.errorMessage}`).join('; ');
+      return next(new ErrorResponse(`Name rejected by the identity provider${detail ? ` (${detail})` : ''}`, 400));
     }
     return next(new ErrorResponse('Keycloak account API error', 502));
   }
 
   // Co-members' cached display identity (getKeycloakUser) holds the old name.
-  await redis.del(`kcidentity:${claims.sub}`);
+  // The write already succeeded, so a cache failure must not fail the request;
+  // the entry expires on its own within the hour.
+  try {
+    await redis.del(`kcidentity:${claims.sub}`);
+  } catch (err) {
+    console.error(`kcidentity cache invalidation failed: ${err.message}`);
+  }
 
   // The token's claims are stale until refresh, so answer with what was written.
   res.status(200).json({ success: true, data: await buildMe(claims, { firstName, lastName }) });

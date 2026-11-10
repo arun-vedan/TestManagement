@@ -103,11 +103,20 @@ describe('users/me profile', () => {
     expect(tooLong.status).toBe(400);
   }, 30000);
 
-  it('PUT without a lastName is refused 400: the realm user profile requires one', async () => {
-    // Task spec says lastName may be empty, but Keycloak's profile (realm
-    // config, deliberately not changed here) makes it required.
+  it('PUT without a lastName is refused locally with 400', async () => {
+    // The realm's user profile requires lastName; we validate before Keycloak.
     const resp = await client.put('/api/v1/users/me', { firstName: 'A' });
     expect(resp.status).toBe(400);
+    expect(resp.data.error).toMatch(/lastName is required/);
+    const blank = await client.put('/api/v1/users/me', { firstName: 'A', lastName: '  ' });
+    expect(blank.status).toBe(400);
+    expect(blank.data.error).toMatch(/lastName must be 1-100/);
+  }, 30000);
+
+  it('PUT a name Keycloak rejects is 400, not 502', async () => {
+    const resp = await client.put('/api/v1/users/me', { firstName: 'a<b', lastName: 'x' });
+    expect(resp.status).toBe(400);
+    expect(resp.data.error).toMatch(/identity provider/);
   }, 30000);
 
   it("PUT invalidates the identity cache: a co-member's GET /users/kcUser?id=<sub> returns the new firstName immediately", async () => {

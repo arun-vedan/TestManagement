@@ -626,18 +626,18 @@ paths:
     put:
       summary: >
         Update the caller's first/last name (written to Keycloak with the
-        caller's own token). Email and any other field are ignored. The realm's
-        user profile requires a non-empty lastName.
+        caller's own token). Email and any other field are ignored. Both names
+        are required (1-100 characters after trimming).
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [firstName]
+              required: [firstName, lastName]
               properties:
                 firstName: { type: string, minLength: 1, maxLength: 100 }
-                lastName: { type: string, maxLength: 100 }
+                lastName: { type: string, minLength: 1, maxLength: 100 }
       responses:
         '200':
           description: Updated; same shape as GET.
