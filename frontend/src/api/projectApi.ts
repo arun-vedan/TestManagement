@@ -203,3 +203,11 @@ export const acceptInvite = async (
     const resp = await axiosPrivate.post('/api/v1/invites/accept', { token });
     return resp.data.data;
 };
+
+/** Claims any pending invites addressed to the caller email. */
+export const claimInvites = async (): Promise<
+    { projectId: number; projectName: string; role: ProjectRole }[]
+> => {
+    const resp = await axiosPrivate.post('/api/v1/invites/claim');
+    return resp.data.data.joined;
+};

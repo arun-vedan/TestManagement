@@ -32,6 +32,7 @@ import AcceptInvite from './Pages/acceptInvite';
 import Reports from './Pages/reports'
 import ProjectRouteLayout from './Layouts/ProjectRouteLayout';
 import LegacyRedirect from './Layouts/LegacyRedirect';
+import Home from './Pages/home';
 import SettingsShell from './Pages/settings';
 import Workbench from './workbench/Workbench';
 import MainLayout from './Components/Layout/MainLayout';
@@ -193,7 +194,7 @@ function App() {
 
                         {/* Legacy flat paths -- redirect to the equivalent project-scoped route
                             under whichever project is currently active. "Old bookmarks redirect". */}
-                        <Route path="/" element={<LegacyRedirect to="/dashboard" />} />
+                        <Route path="/" element={<Home />} />
                         <Route path='/dashboard' element={<LegacyRedirect to="/dashboard" />} />
                         <Route path='/requirements' element={<LegacyRedirect to="/requirements" />} />
                         <Route path='/testrepo' element={<LegacyRedirect to="/testrepo" />} />

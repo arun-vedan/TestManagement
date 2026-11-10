@@ -166,7 +166,7 @@ describe('Dashboard (WP-046) — the dashboard target page', () => {
     it('axe clean for the "not a member of this project" guidance state', async () => {
         mockUsePermissions.mockReturnValue({ role: null, isLoading: false, isError: false, can: () => false });
         const { container } = renderDashboard();
-        await screen.findByText(/not a member of this project yet/i);
+        await screen.findByText(/You don't have access to this project/);
         expect(await axe(container)).toHaveNoViolations();
     });
 

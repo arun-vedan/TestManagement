@@ -1,7 +1,8 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { Link, MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import ProjectRouteLayout, { useActiveProjectId } from '../ProjectRouteLayout';
 import LegacyRedirect from '../LegacyRedirect';
+import { getLastProjectId } from '../../lastProject';
 import { getCurrentProjectId, setCurrentProjectId, DEFAULT_PROJECT_ID } from '../../currentProject';
 
 // WP-044 — direct proof of the two components every project-scoped route
@@ -38,7 +39,6 @@ function renderAt(initialPath: string) {
                 <Route path="/projects/:projectId" element={<ProjectRouteLayout />}>
                     <Route path="widget" element={<Marker />} />
                 </Route>
-                <Route path="/legacy/widget" element={<LegacyRedirect to="/widget" />} />
                 <Route path="/projects/:projectId/widget" element={<Marker />} />
             </Routes>
         </MemoryRouter>
@@ -67,22 +67,24 @@ describe('ProjectRouteLayout (WP-044)', () => {
         expect(getCurrentProjectId()).toBe(42);
     });
 
-    it('redirects a malformed/non-numeric :projectId to the seeded Default Project rather than scoping to garbage', () => {
-        // A route tree where only .../dashboard exists under the project
-        // layout -- landing on it at all proves ProjectRouteLayout redirected
-        // to DEFAULT_PROJECT_ID's dashboard rather than trying (and failing)
-        // to render anything under the garbage param.
+    it('redirects a malformed/non-numeric :projectId to Home ("/") rather than scoping to garbage', () => {
         render(
             <MemoryRouter initialEntries={['/projects/not-a-number']}>
                 <Routes>
+                    <Route path="/" element={<div data-testid="home-landed">home</div>} />
                     <Route path="/projects/:projectId" element={<ProjectRouteLayout />}>
-                        <Route path="dashboard" element={<div data-testid="fallback-landed">fallback</div>} />
+                        <Route path="dashboard" element={<div>dash</div>} />
                     </Route>
                 </Routes>
             </MemoryRouter>
         );
-        expect(screen.getByTestId('fallback-landed')).toBeInTheDocument();
-        expect(getCurrentProjectId()).toBe(DEFAULT_PROJECT_ID);
+        expect(screen.getByTestId('home-landed')).toBeInTheDocument();
+    });
+
+    it('remembers a valid :projectId as the last-used project', () => {
+        window.localStorage.clear();
+        renderAt('/projects/8/widget');
+        expect(getLastProjectId()).toBe(8);
     });
 
     it('forces a fresh mount of its subtree when the route projectId changes (project switch behaves like a fresh load)', () => {
@@ -131,16 +133,29 @@ describe('ProjectRouteLayout (WP-044)', () => {
     });
 });
 
-describe('LegacyRedirect (WP-044)', () => {
-    it('redirects an old flat path to the equivalent path under the currently active project', () => {
-        setCurrentProjectId(6);
-        renderAt('/legacy/widget');
-        expect(screen.getByTestId('marker')).toHaveTextContent('param=6');
+describe('LegacyRedirect', () => {
+    function Landing() {
+        const l = useLocation();
+        return <div data-testid="landing">{l.pathname + l.search}</div>;
+    }
+    function renderLegacy(url: string) {
+        return render(
+            <MemoryRouter initialEntries={[url]}>
+                <Routes>
+                    <Route path="/legacy/widget" element={<LegacyRedirect to="/widget" />} />
+                    <Route path="/" element={<Landing />} />
+                </Routes>
+            </MemoryRouter>
+        );
+    }
+
+    it('redirects an old flat path to Home with the in-project path as `next`', () => {
+        renderLegacy('/legacy/widget');
+        expect(screen.getByTestId('landing')).toHaveTextContent('/?next=%2Fwidget');
     });
 
-    it('falls back to the seeded Default Project for a bookmark opened before any project route has ever mounted this session', () => {
-        setCurrentProjectId(DEFAULT_PROJECT_ID);
-        renderAt('/legacy/widget');
-        expect(screen.getByTestId('marker')).toHaveTextContent(`param=${DEFAULT_PROJECT_ID}`);
+    it('preserves the original query string after `next`', () => {
+        renderLegacy('/legacy/widget?status=open&q=a');
+        expect(screen.getByTestId('landing')).toHaveTextContent('/?next=%2Fwidget&status=open&q=a');
     });
 });

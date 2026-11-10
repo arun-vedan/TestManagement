@@ -124,10 +124,11 @@ describe('Dashboard role gating', () => {
         expect(screen.queryByText('My work')).not.toBeInTheDocument();
     });
 
-    it('shows guided "not a member" guidance, not zeroed-out sections, when the user has no role on this project', () => {
+    it('shows the no-access message with a way back to Home, not zeroed-out sections, when the user has no role on this project', () => {
         mockUsePermissions.mockReturnValue({ role: null, isLoading: false, isError: false, can: () => false });
         renderDashboard();
-        expect(screen.getByText(/not a member of this project yet/i)).toBeInTheDocument();
+        expect(screen.getByText(/You don't have access to this project/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Go to my projects' })).toBeInTheDocument();
         expect(screen.queryByText('My work')).not.toBeInTheDocument();
     });
 });

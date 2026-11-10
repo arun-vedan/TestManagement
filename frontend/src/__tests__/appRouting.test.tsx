@@ -1,8 +1,25 @@
 import { ReactNode } from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { useParams } from 'react-router-dom';
 import App from '../App';
 import { getCurrentProjectId, setCurrentProjectId, DEFAULT_PROJECT_ID } from '../currentProject';
+import { setLastProjectId } from '../lastProject';
+
+// Home ("/") resolves which project a legacy path lands on: it claims invites,
+// lists projects and keeps the ones the caller belongs to. Mocked here so the
+// route table can be exercised end to end; mockMemberIds is the set of
+// projects the fake user is a member of.
+let mockMemberIds: number[] = [1];
+function setMemberProject(id: number) {
+    mockMemberIds = [id];
+}
+jest.mock('../keycloak', () => ({ __esModule: true, default: { tokenParsed: { sub: 'me' } } }));
+jest.mock('../api/projectApi', () => ({
+    __esModule: true,
+    ...jest.requireActual('../api/projectApi'),
+    claimInvites: async () => [], // plain fns: CRA resets jest.fn implementations between tests
+    getProjects: async () => mockMemberIds.map((id) => ({ id, members: [{ userId: 'me', role: 'admin' }] }))
+}));
 
 // WP-044 — end-to-end proof of App.tsx's own route table: every
 // project-scoped route mounts the right page on a deep link, every old
@@ -71,6 +88,8 @@ function renderAppAt(path: string) {
 }
 
 beforeEach(() => {
+    window.localStorage.clear();
+    mockMemberIds = [DEFAULT_PROJECT_ID];
     setCurrentProjectId(DEFAULT_PROJECT_ID);
 });
 
@@ -224,10 +243,10 @@ describe('App route table (WP-044) — old bookmarks redirect', () => {
     it.each([
         ['/', 'page-dashboard', 'dashboard'],
         ['/dashboard', 'page-dashboard', 'dashboard']
-    ])('old bookmark %s redirects to the %s page under the active project', (oldPath, testId) => {
-        setCurrentProjectId(5);
+    ])('old bookmark %s redirects to the %s page under the member project', async (oldPath, testId) => {
+        setMemberProject(5);
         renderAppAt(oldPath);
-        expect(screen.getByTestId(testId)).toHaveTextContent('projectId=5');
+        expect(await screen.findByTestId(testId)).toHaveTextContent('projectId=5');
     });
 
     // WP-F18b Task 4 -- proves the CHAIN still resolves now that the
@@ -238,10 +257,10 @@ describe('App route table (WP-044) — old bookmarks redirect', () => {
     // testrepo/testplan/testexecution/defects chains below, added when this
     // task retired the last page rendered directly off a project-scoped
     // route (there is no `page-releases` marker left to mock).
-    it('old /releases bookmark chains through the project-scoped redirect into the workbench', () => {
-        setCurrentProjectId(5);
+    it('old /releases bookmark chains through the project-scoped redirect into the workbench', async () => {
+        setMemberProject(5);
         renderAppAt('/releases');
-        expect(screen.getByTestId('page-workbench')).toHaveTextContent('projectId=5');
+        expect(await screen.findByTestId('page-workbench')).toHaveTextContent('projectId=5');
         expect(window.location.pathname).toBe('/projects/5/workbench/releases');
     });
 
@@ -253,10 +272,10 @@ describe('App route table (WP-044) — old bookmarks redirect', () => {
     // follows both redirects (react-router resolves nested <Navigate>
     // renders within one commit here), so this is one assertion on the
     // FINAL landing spot, not two separate hops.
-    it('old /requirements bookmark chains through the project-scoped redirect into the workbench', () => {
-        setCurrentProjectId(5);
+    it('old /requirements bookmark chains through the project-scoped redirect into the workbench', async () => {
+        setMemberProject(5);
         renderAppAt('/requirements');
-        expect(screen.getByTestId('page-workbench')).toHaveTextContent('projectId=5');
+        expect(await screen.findByTestId('page-workbench')).toHaveTextContent('projectId=5');
         expect(window.location.pathname).toBe('/projects/5/workbench/requirements');
     });
 
@@ -268,10 +287,10 @@ describe('App route table (WP-044) — old bookmarks redirect', () => {
     // both redirects (react-router resolves nested <Navigate> renders
     // within one commit here), so this is one assertion on the FINAL
     // landing spot, not two separate hops.
-    it('old /testrepo bookmark chains through the project-scoped redirect into the workbench', () => {
-        setCurrentProjectId(5);
+    it('old /testrepo bookmark chains through the project-scoped redirect into the workbench', async () => {
+        setMemberProject(5);
         renderAppAt('/testrepo');
-        expect(screen.getByTestId('page-workbench')).toHaveTextContent('projectId=5');
+        expect(await screen.findByTestId('page-workbench')).toHaveTextContent('projectId=5');
         expect(window.location.pathname).toBe('/projects/5/workbench/testcases');
     });
 
@@ -283,10 +302,10 @@ describe('App route table (WP-044) — old bookmarks redirect', () => {
     // both redirects (react-router resolves nested <Navigate> renders
     // within one commit here), so this is one assertion on the FINAL
     // landing spot, not two separate hops.
-    it('old /testplan bookmark chains through the project-scoped redirect into the workbench', () => {
-        setCurrentProjectId(5);
+    it('old /testplan bookmark chains through the project-scoped redirect into the workbench', async () => {
+        setMemberProject(5);
         renderAppAt('/testplan');
-        expect(screen.getByTestId('page-workbench')).toHaveTextContent('projectId=5');
+        expect(await screen.findByTestId('page-workbench')).toHaveTextContent('projectId=5');
         expect(window.location.pathname).toBe('/projects/5/workbench/testplans');
     });
 
@@ -298,10 +317,10 @@ describe('App route table (WP-044) — old bookmarks redirect', () => {
     // both redirects (react-router resolves nested <Navigate> renders
     // within one commit here), so this is one assertion on the FINAL
     // landing spot, not two separate hops.
-    it('old /testexecution bookmark chains through the project-scoped redirect into the workbench', () => {
-        setCurrentProjectId(5);
+    it('old /testexecution bookmark chains through the project-scoped redirect into the workbench', async () => {
+        setMemberProject(5);
         renderAppAt('/testexecution');
-        expect(screen.getByTestId('page-workbench')).toHaveTextContent('projectId=5');
+        expect(await screen.findByTestId('page-workbench')).toHaveTextContent('projectId=5');
         expect(window.location.pathname).toBe('/projects/5/workbench/testruns');
     });
 
@@ -313,36 +332,46 @@ describe('App route table (WP-044) — old bookmarks redirect', () => {
     // both redirects (react-router resolves nested <Navigate> renders
     // within one commit here), so this is one assertion on the FINAL
     // landing spot, not two separate hops.
-    it('old /defects bookmark chains through the project-scoped redirect into the workbench', () => {
-        setCurrentProjectId(5);
+    it('old /defects bookmark chains through the project-scoped redirect into the workbench', async () => {
+        setMemberProject(5);
         renderAppAt('/defects');
-        expect(screen.getByTestId('page-workbench')).toHaveTextContent('projectId=5');
+        expect(await screen.findByTestId('page-workbench')).toHaveTextContent('projectId=5');
         expect(window.location.pathname).toBe('/projects/5/workbench/defects');
     });
 
-    it('old /audit bookmark redirects into Settings > Audit Log, not a dead top-level page', () => {
-        setCurrentProjectId(2);
+    it('old /audit bookmark redirects into Settings > Audit Log, not a dead top-level page', async () => {
+        setMemberProject(2);
         renderAppAt('/audit');
-        expect(screen.getByTestId('page-settings-audit')).toBeInTheDocument();
+        expect(await screen.findByTestId('page-settings-audit')).toBeInTheDocument();
         expect(window.location.pathname).toBe('/projects/2/settings/audit');
     });
 
-    it('old /apikeys bookmark redirects into Settings > API Keys, not a dead top-level page', () => {
-        setCurrentProjectId(2);
+    it('old /apikeys bookmark redirects into Settings > API Keys, not a dead top-level page', async () => {
+        setMemberProject(2);
         renderAppAt('/apikeys');
-        expect(screen.getByTestId('page-settings-apikeys')).toBeInTheDocument();
+        expect(await screen.findByTestId('page-settings-apikeys')).toBeInTheDocument();
         expect(window.location.pathname).toBe('/projects/2/settings/apikeys');
     });
 
-    it('a legacy path opened before any project route has mounted this session falls back to the seeded Default Project', () => {
-        // setCurrentProjectId was reset to DEFAULT_PROJECT_ID in beforeEach --
-        // this is the "brand new session, bookmark opened in a fresh tab" case.
-        // /testexecution now chains into the workbench (this WP) rather than
-        // rendering a page marker directly -- same chain proven above, just
-        // asserting the DEFAULT project rather than an explicitly-set one.
+    it('a legacy path chains through Home to the member project the user last used', async () => {
+        mockMemberIds = [2, 5];
+        setLastProjectId(5);
         renderAppAt('/testexecution');
-        expect(screen.getByTestId('page-workbench')).toHaveTextContent(`projectId=${DEFAULT_PROJECT_ID}`);
-        expect(window.location.pathname).toBe(`/projects/${DEFAULT_PROJECT_ID}/workbench/testruns`);
+        expect(await screen.findByTestId('page-workbench')).toHaveTextContent('projectId=5');
+        expect(window.location.pathname).toBe('/projects/5/workbench/testruns');
+    });
+
+    it('a legacy path forwards its query string through Home to the final URL', async () => {
+        setMemberProject(5);
+        renderAppAt('/dashboard?status=open');
+        expect(await screen.findByTestId('page-dashboard')).toHaveTextContent('projectId=5');
+        expect(window.location.pathname + window.location.search).toBe('/projects/5/dashboard?status=open');
+    });
+
+    it('a user with no member project lands on /welcome instead of project 1', async () => {
+        mockMemberIds = [];
+        renderAppAt('/dashboard');
+        await waitFor(() => expect(window.location.pathname).toBe('/welcome'));
     });
 });
 

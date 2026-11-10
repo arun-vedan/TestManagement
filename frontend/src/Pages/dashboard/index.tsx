@@ -1,4 +1,5 @@
-import { Alert, Box, Skeleton, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Skeleton, Stack, Typography } from '@mui/material';
+import { useNavigate } from 'react-router-dom';
 import MainLayout from '../../Components/Layout/MainLayout';
 import { EmptyState } from '../../Components/common/EmptyState';
 import { SampleDataCard } from './SampleDataCard';
@@ -36,6 +37,7 @@ import { AiSummarySection } from './sections/AiSummarySection';
 const MANAGER_TIER_ROLES: Role[] = ['manager', 'admin'];
 
 const Dashboard = () => {
+    const navigate = useNavigate();
     const { role, isLoading: roleLoading, isError: roleError } = usePermissions();
     // Same pattern usePermissions.tsx itself uses to read the signed-in
     // user's Keycloak subject -- see that hook's own header comment.
@@ -87,7 +89,14 @@ const Dashboard = () => {
                             resolves.
                         </Alert>
                     ) : !role ? (
-                        <EmptyState message="You are not a member of this project yet. Ask a project admin to add you to see dashboard data." />
+                        <EmptyState
+                            message="You don't have access to this project."
+                            action={
+                                <Button variant="outlined" onClick={() => navigate('/')}>
+                                    Go to my projects
+                                </Button>
+                            }
+                        />
                     ) : (
                         <>
                             {/* WP-133 — the one click from the empty state. Shown

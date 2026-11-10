@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import { Navigate, Outlet, useParams } from 'react-router-dom';
-import { DEFAULT_PROJECT_ID, setCurrentProjectId } from '../currentProject';
+import { setCurrentProjectId } from '../currentProject';
+import { setLastProjectId } from '../lastProject';
 
 // WP-044 — the one place that turns "/projects/:projectId/..." into "the
 // project every page and every API call is scoped to". Mounted once, as
@@ -60,14 +61,16 @@ export default function ProjectRouteLayout() {
     const projectId = Number(projectIdParam);
 
     // Malformed/non-numeric :projectId (a hand-edited URL, a stale link to
-    // a deleted project's old id, etc.) -- bounce to the known-good default
-    // rather than scoping every API call to NaN/garbage, which would 403
-    // everything with no useful signal to the user.
+    // a deleted project's old id, etc.) -- bounce to Home, which picks a
+    // project the user belongs to, rather than scoping every API call to
+    // NaN/garbage, which would 403 everything with no useful signal.
     if (!projectIdParam || !Number.isFinite(projectId) || projectId <= 0) {
-        return <Navigate to={`/projects/${DEFAULT_PROJECT_ID}/dashboard`} replace />;
+        return <Navigate to="/" replace />;
     }
 
     setCurrentProjectId(projectId);
+    // Remembered so the next login returns the user here (see Pages/home.tsx).
+    setLastProjectId(projectId);
 
     return (
         <ActiveProjectContext.Provider value={{ projectId }}>
