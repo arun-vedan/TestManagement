@@ -1,7 +1,8 @@
 const { ErrorResponse, asyncHandler } = require('@srckube/service-core');
 const { Project } = require('../models/Project');
+const Organization = require('../models/Organization');
 const { toDisplayIdentity, sharesTenantWith } = require('../utils/identityVisibility');
-const { keycloakUserById, keycloakUsersByUsername } = require('../utils/keycloakAdmin');
+const { keycloakUserById, keycloakUsersByUsername, keycloakAccountUpdateNames } =require('../utils/keycloakAdmin');
 const Redis = require('ioredis');
 const dotenv = require('dotenv');
 dotenv.config({ path: './config/config.env' });
@@ -163,6 +164,90 @@ exports.getUserDirectory = asyncHandler(async (req, res, next) => {
   );
 
   res.status(200).json({ success: true, count: people.length, data: people });
+});
+
+// Shape shared by GET and PUT /me. Identity comes from the caller's verified
+// token claims: no Keycloak round trip, and no other member is resolved (an
+// org can contain orphaned identities that no longer exist in Keycloak).
+async function buildMe(claims, names) {
+  const sub = claims.sub;
+  const [orgs, projects] = await Promise.all([
+    Organization.find({ 'members.userId': sub }),
+    Project.find({ 'members.userId': sub })
+  ]);
+  const roleOf = (doc) => doc.members.find((m) => m.userId === sub)?.role;
+  return {
+    id: sub,
+    username: claims.preferred_username,
+    email: claims.email,
+    emailVerified: claims.email_verified === true,
+    firstName: names ? names.firstName : claims.given_name || '',
+    lastName: names ? names.lastName : claims.family_name || '',
+    organizations: orgs.map((o) => ({ _id: o._id, name: o.name, key: o.key, role: roleOf(o) })),
+    projects: projects.map((p) => ({
+      id: p.id,
+      _id: p._id,
+      name: p.name,
+      key: p.key,
+      organizationId: p.organizationId,
+      role: roleOf(p)
+    }))
+  };
+}
+
+// @desc      The caller's profile: identity plus organizations and projects with roles
+// @route     GET /api/v1/users/me
+// @access    Private (Keycloak)
+exports.getMe = asyncHandler(async (req, res, next) => {
+  const claims = req.kauth?.grant?.access_token?.content;
+  if (!claims?.sub) return next(new ErrorResponse('Not authenticated', 401));
+  res.status(200).json({ success: true, data: await buildMe(claims) });
+});
+
+// @desc      Update the caller's display name (email is read-only)
+// @route     PUT /api/v1/users/me
+// @access    Private (Keycloak)
+exports.updateMe = asyncHandler(async (req, res, next) => {
+  const claims = req.kauth?.grant?.access_token?.content;
+  if (!claims?.sub) return next(new ErrorResponse('Not authenticated', 401));
+
+  // Only these two fields are read; email and anything else in the body is
+  // ignored, never forwarded.
+  const body = req.body || {};
+  if (typeof body.firstName !== 'string' || (body.lastName != null && typeof body.lastName !== 'string')) {
+    return next(new ErrorResponse('firstName and lastName must be strings', 400));
+  }
+  const firstName = body.firstName.trim();
+  const lastName = (body.lastName || '').trim();
+  if (firstName.length < 1 || firstName.length > 100) {
+    return next(new ErrorResponse('firstName must be 1-100 characters', 400));
+  }
+  if (lastName.length > 100) {
+    return next(new ErrorResponse('lastName must be at most 100 characters', 400));
+  }
+
+  // The caller's own token, forwarded: the account API can only edit its owner.
+  const bearer = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  try {
+    await keycloakAccountUpdateNames(bearer, { firstName, lastName });
+  } catch (err) {
+    const status = err.response?.status;
+    const detail = typeof err.response?.data === 'string' ? err.response.data : JSON.stringify(err.response?.data);
+    console.error(`keycloak account update failed: ${status} ${detail}`);
+    // Keycloak's user profile enforces its own rules (the realm requires a
+    // non-empty lastName). That is the caller's input being refused, not an
+    // outage, so say so instead of a 502.
+    if (status === 400 && err.response?.data?.field) {
+      return next(new ErrorResponse(`${err.response.data.field} is required by the identity provider`, 400));
+    }
+    return next(new ErrorResponse('Keycloak account API error', 502));
+  }
+
+  // Co-members' cached display identity (getKeycloakUser) holds the old name.
+  await redis.del(`kcidentity:${claims.sub}`);
+
+  // The token's claims are stale until refresh, so answer with what was written.
+  res.status(200).json({ success: true, data: await buildMe(claims, { firstName, lastName }) });
 });
   
 

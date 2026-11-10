@@ -468,6 +468,8 @@ services:
     # assignee picker used to read. A separate path entry because
     # /api/v1/users/kcUser only prefix-matches kcUser/kcUsers.
     - /api/v1/users/directory
+    # The caller's own profile (GET/PUT). Prefix-matches nothing else.
+    - /api/v1/users/me
     preserve_host: false
     protocols:
     - http

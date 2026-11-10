@@ -4,7 +4,9 @@ const keycloak = initKeycloak()
 const {
   getKeycloakUser,
   getKeycloakUsers,
-  getUserDirectory
+  getUserDirectory,
+  getMe,
+  updateMe
 } = require('../controllers/users');
 
 const router = express.Router({ mergeParams: true });
@@ -17,6 +19,10 @@ router.route('/kcUsers').get(keycloak.protect(), getKeycloakUsers)
 // The people on one project (X-Project-Id), replacing the realm-wide list the
 // assignee picker used to read.
 router.route('/directory').get(keycloak.protect(), getUserDirectory)
+
+// The caller's own profile. A fixed path segment, distinct from the identity
+// lookups above, so nothing can shadow it.
+router.route('/me').get(keycloak.protect(), getMe).put(keycloak.protect(), updateMe)
 
 // The legacy generic User CRUD (GET/POST /, GET/PUT/DELETE /:id) and its
 // models/User.js are retired: Kong never routed them, so they were unreachable

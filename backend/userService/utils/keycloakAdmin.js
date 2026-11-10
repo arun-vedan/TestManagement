@@ -149,10 +149,43 @@ async function keycloakUsersByUsername(username) {
   return Array.isArray(response.data) ? response.data : [];
 }
 
+// Update the CALLER's own first/last name via Keycloak's Account REST API,
+// authenticated with the caller's own bearer token.
+//
+// Deliberately NOT the admin API: that would need manage-users on the
+// node-microservice service account, a realm-wide write capability handed to a
+// service to serve one self-service form. The account API can only ever touch
+// the user the token belongs to, so a bug here cannot rename anyone else.
+//
+// Merge, don't overwrite: the account API replaces the representation it is
+// sent, so email and attributes are echoed back exactly as read.
+async function keycloakAccountUpdateNames(userBearerToken, { firstName, lastName }) {
+  const url = `${keycloakAdminBaseUrl()}/realms/${process.env.KeyCloak_Realm || 'srckube'}/account`;
+  const headers = { Authorization: `Bearer ${userBearerToken}` };
+  // Keycloak validates the token's `iss` against the host the request arrived
+  // on. We call it over the docker network (keycloak:8080) but the token was
+  // minted for the public host (see keycloakAdminBaseUrl), so without this the
+  // account API answers 401 to a perfectly good token. Present the issuer's
+  // own host, taken from the already-verified token; no Keycloak config change.
+  try {
+    const iss = JSON.parse(Buffer.from(userBearerToken.split('.')[1], 'base64').toString()).iss;
+    headers.Host = new URL(iss).host;
+  } catch (e) {
+    /* undecodable token: let Keycloak reject it */
+  }
+  const current = await axios.get(url, { headers });
+  await axios.post(
+    url,
+    { ...current.data, firstName, lastName },
+    { headers: { ...headers, 'Content-Type': 'application/json' } }
+  );
+}
+
 module.exports = {
   keycloakUserExists,
   keycloakUserByEmail,
   keycloakUserById,
   keycloakUsersByUsername,
-  keycloakAdminBaseUrl
+  keycloakAdminBaseUrl,
+  keycloakAccountUpdateNames
 };

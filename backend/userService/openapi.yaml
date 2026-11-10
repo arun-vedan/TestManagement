@@ -54,6 +54,40 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
   schemas:
+    Me:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean }
+        data:
+          type: object
+          properties:
+            id: { type: string }
+            username: { type: string }
+            email: { type: string }
+            emailVerified: { type: boolean }
+            firstName: { type: string }
+            lastName: { type: string }
+            organizations:
+              type: array
+              items:
+                type: object
+                properties:
+                  _id: { type: string }
+                  name: { type: string }
+                  key: { type: string }
+                  role: { type: string }
+            projects:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: { type: integer }
+                  _id: { type: string }
+                  name: { type: string }
+                  key: { type: string }
+                  organizationId: { type: string }
+                  role: { type: string }
     ErrorResponse:
       type: object
       required: [success, error]
@@ -577,3 +611,39 @@ paths:
             application/json:
               schema: { type: object, description: Keycloak userinfo response, passed through. }
         '401': { $ref: '#/components/responses/Unauthorized401Kong' }
+  /api/v1/users/me:
+    get:
+      summary: >
+        The caller's profile: identity from the verified token plus the
+        organizations and projects they belong to, with their own role in each.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Unauthorized401Kong' }
+    put:
+      summary: >
+        Update the caller's first/last name (written to Keycloak with the
+        caller's own token). Email and any other field are ignored. The realm's
+        user profile requires a non-empty lastName.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [firstName]
+              properties:
+                firstName: { type: string, minLength: 1, maxLength: 100 }
+                lastName: { type: string, maxLength: 100 }
+      responses:
+        '200':
+          description: Updated; same shape as GET.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '400': { description: Invalid or identity-provider-rejected name. }
+        '401': { $ref: '#/components/responses/Unauthorized401Kong' }
+        '502': { description: Keycloak account API unavailable. }
