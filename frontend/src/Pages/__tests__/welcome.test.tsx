@@ -144,4 +144,63 @@ describe('Welcome', () => {
         expect(mockCreateProject).toHaveBeenCalledTimes(2);
         expect(mockCreateProject).toHaveBeenLastCalledWith(expect.objectContaining({ organizationId: 'o1' }));
     });
+
+    it('normalises a hand-edited org key before submitting', async () => {
+        renderPage();
+        await fillProject();
+        await userEvent.click(screen.getByRole('button', { name: 'Edit workspace key' }));
+        const input = screen.getByTestId('org-key');
+        await userEvent.clear(input);
+        await userEvent.type(input, 'My Org!');
+        expect(input).toHaveValue('my-org-');
+        await submit();
+        await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/projects/7/dashboard'));
+        expect(mockCreateOrg).toHaveBeenCalledWith(expect.objectContaining({ key: 'my-org' }));
+    });
+
+    it('uppercases and strips a hand-edited project key', async () => {
+        renderPage();
+        await fillProject();
+        await userEvent.click(screen.getByRole('button', { name: 'Edit project key' }));
+        const input = screen.getByTestId('project-key');
+        await userEvent.clear(input);
+        await userEvent.type(input, 'ab-cd!');
+        await submit();
+        await waitFor(() => expect(mockCreateProject).toHaveBeenCalledWith(expect.objectContaining({ key: 'ABCD' })));
+    });
+
+    it('disables submit when a key is cleared', async () => {
+        renderPage();
+        await fillProject();
+        await waitFor(() => expect(screen.getByRole('button', { name: /create workspace/i })).toBeEnabled());
+        await userEvent.click(screen.getByRole('button', { name: 'Edit workspace key' }));
+        await userEvent.clear(screen.getByTestId('org-key'));
+        expect(screen.getByRole('button', { name: /create workspace/i })).toBeDisabled();
+        await userEvent.type(screen.getByTestId('org-key'), 'ok');
+        expect(screen.getByRole('button', { name: /create workspace/i })).toBeEnabled();
+        await userEvent.click(screen.getByRole('button', { name: 'Edit project key' }));
+        await userEvent.clear(screen.getByTestId('project-key'));
+        await userEvent.type(screen.getByTestId('project-key'), 'X');
+        expect(screen.getByRole('button', { name: /create workspace/i })).toBeDisabled();
+    });
+
+    it('ties the key hint to the name field', async () => {
+        renderPage();
+        expect(await screen.findByLabelText(/workspace name/i)).toHaveAccessibleDescription(/Key: ada-s-workspace/);
+    });
+
+    it('when seeding fails, stays put and a resubmit retries only the seed', async () => {
+        mockSeed.mockRejectedValueOnce(new Error('Sample data failed while creating requirements: boom'));
+        renderPage();
+        await fillProject();
+        await userEvent.click(screen.getByLabelText(/add sample data/i));
+        await submit();
+        expect(await screen.findByRole('alert')).toHaveTextContent('Sample data failed while creating requirements: boom');
+        expect(screen.getByRole('heading', { name: 'Set up your workspace' })).toBeInTheDocument();
+        await submit();
+        await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/projects/7/dashboard'));
+        expect(mockCreateOrg).toHaveBeenCalledTimes(1);
+        expect(mockCreateProject).toHaveBeenCalledTimes(1);
+        expect(mockSeed).toHaveBeenCalledTimes(2);
+    });
 });

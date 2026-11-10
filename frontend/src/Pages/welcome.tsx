@@ -16,7 +16,7 @@ import {
 import keycloak from '../keycloak';
 import { createOrganization, createProject, getOrganizations, Organization, Project } from '../api/projectApi';
 import { seedSampleProject } from '../api/sampleProjectApi';
-import { orgKeyFrom, projectKeyFrom } from '../utils/slugKey';
+import { normaliseOrgKey, normaliseProjectKey, orgKeyFrom, projectKeyFrom, trimOrgKey } from '../utils/slugKey';
 
 // First-run setup for someone who signed up on their own and belongs to no
 // project (Home routes them here). One screen: name a workspace (an
@@ -39,11 +39,13 @@ function isDuplicateKey(err: any): boolean {
     return err?.response?.status === 400 && String(err?.response?.data?.error ?? '').includes('Duplicate');
 }
 
-// A key field that follows its name until the user edits it by hand.
-function useAutoKey(name: string, derive: (n: string) => string) {
+// A key field that follows its name until the user edits it by hand. Typed
+// input is normalised per keystroke; `key` is the cleaned value that is sent.
+function useAutoKey(name: string, derive: (n: string) => string, normalise: (r: string) => string, finalise: (r: string) => string) {
     const [override, setOverride] = useState<string | null>(null);
     const [editing, setEditing] = useState(false);
-    return { key: override ?? derive(name), setOverride, editing, setEditing };
+    const value = override ?? derive(name);
+    return { value, key: finalise(value), setOverride: (r: string) => setOverride(normalise(r)), editing, setEditing };
 }
 
 export function Welcome() {
@@ -58,8 +60,8 @@ export function Welcome() {
 
     const [orgName, setOrgName] = useState(defaultWorkspaceName);
     const [projectName, setProjectName] = useState('');
-    const orgKey = useAutoKey(orgName, orgKeyFrom);
-    const projKey = useAutoKey(projectName, projectKeyFrom);
+    const orgKey = useAutoKey(orgName, orgKeyFrom, normaliseOrgKey, trimOrgKey);
+    const projKey = useAutoKey(projectName, projectKeyFrom, normaliseProjectKey, normaliseProjectKey);
     const [sample, setSample] = useState(false);
 
     const [busy, setBusy] = useState(false);
@@ -79,6 +81,7 @@ export function Welcome() {
                 if (mine) setExistingOrg(mine);
             })
             // Not fatal: fall through to creating a workspace as normal.
+            // A failed lookup must not block setup: fall back to creating a new workspace.
             .catch(() => undefined)
             .finally(() => alive && setLoading(false));
         return () => {
@@ -88,7 +91,8 @@ export function Welcome() {
 
     const org = existingOrg ?? createdOrg.current;
     const showWorkspace = !org;
-    const canSubmit = !busy && !loading && projectName.trim() !== '' && (!showWorkspace || orgName.trim() !== '');
+    const canSubmit = !busy && !loading && projectName.trim() !== '' && (!showWorkspace || (orgName.trim() !== '' && orgKey.key !== '')) &&
+        projKey.key.length >= 2;
 
     async function ensureOrg(): Promise<Organization> {
         if (org) return org;
@@ -131,21 +135,28 @@ export function Welcome() {
     const keyField = (
         label: string,
         k: ReturnType<typeof useAutoKey>,
-        testId: string
+        testId: string,
+        hintId: string
     ) =>
         k.editing ? (
             <TextField
                 size="small"
                 label={`${label} key`}
-                value={k.key}
+                value={k.value}
                 onChange={(e) => k.setOverride(e.target.value)}
                 disabled={busy}
                 inputProps={{ 'data-testid': testId }}
             />
         ) : (
-            <Typography variant="caption" color="text.secondary">
-                Key: {k.key}{' '}
-                <Link component="button" type="button" variant="caption" onClick={() => k.setEditing(true)}>
+            <Typography id={hintId} variant="caption" color="text.secondary">
+                Key: {k.value}{' '}
+                <Link
+                    component="button"
+                    type="button"
+                    variant="caption"
+                    aria-label={`Edit ${label.toLowerCase()} key`}
+                    onClick={() => k.setEditing(true)}
+                >
                     Edit key
                 </Link>
             </Typography>
@@ -171,10 +182,11 @@ export function Welcome() {
                                     label="Workspace name"
                                     required
                                     value={orgName}
+                                    inputProps={{ 'aria-describedby': orgKey.editing ? undefined : 'org-key-hint' }}
                                     onChange={(e) => setOrgName(e.target.value)}
                                     disabled={busy}
                                 />
-                                {keyField('Workspace', orgKey, 'org-key')}
+                                {keyField('Workspace', orgKey, 'org-key', 'org-key-hint')}
                             </Stack>
                         ) : (
                             <Typography variant="body2">
@@ -187,10 +199,11 @@ export function Welcome() {
                                 label="Project name"
                                 required
                                 value={projectName}
+                                inputProps={{ 'aria-describedby': projKey.editing ? undefined : 'project-key-hint' }}
                                 onChange={(e) => setProjectName(e.target.value)}
                                 disabled={busy}
                             />
-                            {keyField('Project', projKey, 'project-key')}
+                            {keyField('Project', projKey, 'project-key', 'project-key-hint')}
                         </Stack>
 
                         <FormControlLabel
