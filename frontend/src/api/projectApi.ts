@@ -36,6 +36,8 @@ export interface Organization {
     key: string;
     status: EntityStatus;
     createdBy: string;
+    /** Returned by the backend; used to tell whether the caller owns the org. */
+    members?: { userId: string; role: 'org_admin' | 'org_member' }[];
     createdAt?: string;
     updatedAt?: string;
 }

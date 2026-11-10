@@ -29,6 +29,7 @@ import { HTML5Backend } from "react-dnd-html5-backend";
 import Projects from './Pages/projects'
 // WP-132 — invitation landing page, reached from the link in an invite mail.
 import AcceptInvite from './Pages/acceptInvite';
+import Welcome from './Pages/welcome';
 import Reports from './Pages/reports'
 import ProjectRouteLayout from './Layouts/ProjectRouteLayout';
 import LegacyRedirect from './Layouts/LegacyRedirect';
@@ -190,6 +191,8 @@ function App() {
                             is sent to register first and returned here with the
                             ?token= query intact. */}
                         <Route path='/accept-invite' element={<AcceptInvite />} />
+                        {/* First-run setup; Home sends users with no project here. */}
+                        <Route path='/welcome' element={<Welcome />} />
                         <Route path='/profile' element={<Profile />} />
 
                         {/* Legacy flat paths -- redirect to the equivalent project-scoped route
