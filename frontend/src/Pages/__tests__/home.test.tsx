@@ -26,10 +26,11 @@ jest.mock('../../api/projectApi', () => {
 const mockClaim = claimInvites as jest.Mock;
 const mockProjects = getProjects as jest.Mock;
 
-const project = (id: number, members: string[]) => ({
+const project = (id: number, members: string[], status = 'active') => ({
     _id: `p${id}`,
     id,
     name: `P${id}`,
+    status,
     members: members.map((userId) => ({ userId, role: 'admin' }))
 });
 
@@ -59,6 +60,25 @@ beforeEach(() => {
 describe('Home resolver', () => {
     it('no member projects → /welcome', async () => {
         mockProjects.mockResolvedValue([project(3, ['someone-else'])]);
+        renderHome();
+        expect(await screen.findByTestId('where')).toHaveTextContent('/welcome');
+    });
+
+    it('an archived last-used project is skipped in favour of an active one', async () => {
+        setLastProjectId(9);
+        mockProjects.mockResolvedValue([project(4, ['me']), project(9, ['me'], 'archived')]);
+        renderHome();
+        expect(await screen.findByTestId('where')).toHaveTextContent('/projects/4/dashboard');
+    });
+
+    it('an archived lowest-id project is not the fallback', async () => {
+        mockProjects.mockResolvedValue([project(2, ['me'], 'archived'), project(6, ['me'])]);
+        renderHome();
+        expect(await screen.findByTestId('where')).toHaveTextContent('/projects/6/dashboard');
+    });
+
+    it('only archived member projects → /welcome', async () => {
+        mockProjects.mockResolvedValue([project(2, ['me'], 'archived')]);
         renderHome();
         expect(await screen.findByTestId('where')).toHaveTextContent('/welcome');
     });

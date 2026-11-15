@@ -63,7 +63,11 @@ export function Home() {
         }
         const sub = keycloak.tokenParsed?.sub;
         const ids = sub
-            ? projects.filter((p) => p.members.some((m) => m.userId === sub)).map((p) => p.id)
+            ? projects
+                  // The list includes ARCHIVED projects (DELETE only archives), and
+                  // landing someone on a deleted project is worse than /welcome.
+                  .filter((p) => p.status !== 'archived' && p.members.some((m) => m.userId === sub))
+                  .map((p) => p.id)
             : [];
         if (ids.length === 0) {
             setTarget('/welcome');
