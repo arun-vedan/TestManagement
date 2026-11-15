@@ -62,7 +62,10 @@ async function getAdminAccessToken() {
 // token, so a suite testing that flow has to create a persona whose address it
 // chose, not one derived from a generated username. Omitted, behaviour is
 // exactly as before.
-async function createTestPersona(labelPrefix, { email } = {}) {
+//
+// `emailVerified` (default true) lets a suite create a persona whose token
+// carries email_verified:false, to test the unverified-email guards.
+async function createTestPersona(labelPrefix, { email, emailVerified = true } = {}) {
   const adminToken = await getAdminAccessToken();
   const adminHeaders = { Authorization: `Bearer ${adminToken}` };
 
@@ -71,7 +74,7 @@ async function createTestPersona(labelPrefix, { email } = {}) {
 
   await axios.post(
     `${DEFAULT_KEYCLOAK_URL}/admin/realms/${DEFAULT_REALM}/users`,
-    { username, enabled: true, email: email || `${username}@example.invalid`, emailVerified: true },
+    { username, enabled: true, email: email || `${username}@example.invalid`, emailVerified },
     { headers: { ...adminHeaders, 'Content-Type': 'application/json' } }
   );
 

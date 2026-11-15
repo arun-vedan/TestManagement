@@ -419,6 +419,53 @@ describe('WP-132: invite teammates by email', () => {
       }
     }, 90000);
 
+    it('an UNVERIFIED email claims nothing: joined is [], invite stays pending', async () => {
+      const email = `wp-claim-unverified-${runId}@example.invalid`;
+      const created = await invite(projectMongoId, email, 'viewer');
+      expect(created.status).toBe(201);
+      const persona = await createTestPersona('claim-unverified', { email, emailVerified: false });
+      try {
+        const resp = await (await asPersona(persona)).post('/api/v1/invites/claim');
+        expect(resp.status).toBe(200);
+        expect(resp.data.data.joined).toEqual([]);
+        const found = await inviteStatus(projectMongoId, created.data.data._id);
+        expect(found.status).toBe('pending');
+      } finally {
+        await persona.cleanup();
+      }
+    }, 90000);
+
+    it('skips an invite to an archived project: joined is [], invite stays pending', async () => {
+      const proj = await admin.post('/api/v1/projects', {
+        name: `WP-132 claim archived ${runId}`,
+        key: `wp132a${String(runId).slice(-6)}`,
+        organizationId: orgId
+      });
+      expect(proj.status).toBe(201);
+      trackProject(proj.data.data.id);
+      const email = `wp-claim-archived-${runId}@example.invalid`;
+      const created = await invite(proj.data.data._id, email, 'viewer');
+      expect(created.status).toBe(201);
+      // DELETE only archives the project.
+      const del = await admin.delete(`/api/v1/projects/${proj.data.data._id}`);
+      expect(del.status).toBe(200);
+      const persona = await createTestPersona('claim-archived', { email });
+      try {
+        const resp = await (await asPersona(persona)).post('/api/v1/invites/claim');
+        expect(resp.status).toBe(200);
+        expect(resp.data.data.joined).toEqual([]);
+        // Archived projects are read-only (even invite listing is 403), but
+        // manage_project may restore one, which makes the invite readable again.
+        const restore = await admin.put(`/api/v1/projects/${proj.data.data._id}`, { status: 'active' });
+        expect(restore.status).toBe(200);
+        const list = await admin.get(`/api/v1/projects/${proj.data.data._id}/invites`);
+        const found = list.data.data.find((i) => i._id === created.data.data._id);
+        expect(found.status).toBe('pending');
+      } finally {
+        await persona.cleanup();
+      }
+    }, 90000);
+
     it('a persona with no invites gets 200 { joined: [] }', async () => {
       const persona = await createTestPersona('claim-none');
       try {

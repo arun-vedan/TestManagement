@@ -408,8 +408,18 @@ exports.claimInvites = asyncHandler(async (req, res, next) => {
   for (const invite of invites) {
     // Missing/archived projects yield null and are skipped; the invite stays
     // pending rather than being consumed by a project nobody can use.
-    const result = await applyInvite(req, invite, callerSub, 'invite_claim');
-    if (result) joined.push(result);
+    //
+    // One invite that throws (a save failure, a dangling reference) must not
+    // fail the whole claim: this runs on every login, so a single poisoned
+    // invite would otherwise 500 every login and block the healthy ones too.
+    // It stays pending and is retried next time. Only the id is logged: the
+    // invite carries an email and a token hash.
+    try {
+      const result = await applyInvite(req, invite, callerSub, 'invite_claim');
+      if (result) joined.push(result);
+    } catch (err) {
+      console.error('invite claim failed', { inviteId: String(invite._id), error: err.message });
+    }
   }
 
   res.status(200).json({ success: true, data: { joined } });
