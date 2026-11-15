@@ -18,7 +18,11 @@ import { defineConfig, devices } from '@playwright/test';
 import path from 'path';
 import { STORAGE_STATE_PATH } from './e2e/auth/global-setup';
 
-const PORT = 3000;
+// E2E_PORT lets a run target a dev server other than :3000 (e.g. a worktree's
+// frontend while :3000 serves another checkout). Note the realm's mern-app
+// client only registers http://localhost:3000/* as a redirect URI, so another
+// port needs that realm entry before login can succeed.
+const PORT = Number(process.env.E2E_PORT) || 3000;
 const BASE_URL = `http://localhost:${PORT}`;
 
 export default defineConfig({

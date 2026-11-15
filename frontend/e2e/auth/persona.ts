@@ -68,6 +68,7 @@ export async function getServiceToken(): Promise<string> {
 export interface E2EPersona {
   userId: string; // Keycloak sub, also the Mongo project member's userId
   username: string;
+  email: string; // verified (emailVerified: true), so an invite to it can be claimed
   password: string;
   cleanup: () => Promise<void>;
 }
@@ -104,7 +105,7 @@ export async function createE2EPersona(
   // a REAL new user is in — terms pending — in order to drive that page.
   // Every other caller wants it cleared, so clearing is the default and
   // opting out is explicit and noisy.
-  options: { keepRequiredActions?: boolean } = {}
+  options: { keepRequiredActions?: boolean; noMembership?: boolean } = {}
 ): Promise<E2EPersona> {
   const serviceToken = await getServiceToken();
   const adminHeaders = { Authorization: `Bearer ${serviceToken}` };
@@ -112,9 +113,11 @@ export async function createE2EPersona(
   const username = `wp063-e2e-${labelPrefix}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
   const password = `E2ePass!${Math.random().toString(36).slice(2)}${Date.now()}`;
 
+  const email = `${username}@example.invalid`;
+
   await axios.post(
     `${KEYCLOAK_URL}/admin/realms/${REALM}/users`,
-    { username, enabled: true, email: `${username}@example.invalid`, emailVerified: true },
+    { username, enabled: true, email, emailVerified: true },
     { headers: { ...adminHeaders, 'Content-Type': 'application/json' } }
   );
 
@@ -169,6 +172,15 @@ export async function createE2EPersona(
     { headers: { ...adminHeaders, 'Content-Type': 'application/json' } }
   );
 
+  // `noMembership` is for specs/onboarding.spec.ts, whose journeys are about
+  // a user who belongs to NOTHING yet (Home must send them to /welcome, or
+  // claim an invite for them). The project-1 and org grants below would make
+  // Home route them straight to project 1, so that spec skips both. `role`
+  // is meaningless in that case and ignored.
+  if (options.noMembership) {
+    return { userId, username, email, password, cleanup: () => deleteE2EPersona(userId) };
+  }
+
   // Resolve project id=1's Mongo _id (userService's Project.id is a plain
   // Number field, distinct from _id) and add this persona as a member.
   const projectsResp = await axios.get(`${USER_SERVICE_URL}/projects`, { headers: adminHeaders });
@@ -219,7 +231,7 @@ export async function createE2EPersona(
     { headers: { ...adminHeaders, 'Content-Type': 'application/json' } }
   );
 
-  return { userId, username, password, cleanup: () => deleteE2EPersona(userId) };
+  return { userId, username, email, password, cleanup: () => deleteE2EPersona(userId) };
 }
 
 /**
