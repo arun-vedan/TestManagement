@@ -10,6 +10,7 @@ const {
 const { Project, ROLES } = require('../models/Project');
 const Organization = require('../models/Organization');
 const { keycloakUserExists } = require('../utils/keycloakAdmin');
+const { ensureOrgMember } = require('../utils/orgMembership');
 
 const logger = createLogger('userService');
 
@@ -418,6 +419,11 @@ exports.addMember = asyncHandler(async (req, res, next) => {
     project.members.push({ userId, role });
   }
   await project.save();
+
+  // Project membership alone is invisible: GET /api/v1/projects is scoped by
+  // ORGANIZATION membership (same reason accept/claim do this). Never changes
+  // an existing org role.
+  await ensureOrgMember(project.organizationId, userId);
 
   // WP-119: this one handler does two different things, so it emits two
   // different actions rather than one vague "member changed" — an auditor

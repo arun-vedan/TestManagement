@@ -172,6 +172,27 @@ describe('RBAC: members[] privilege hole + manage_members/manage_project (WP-022
       if (orgId) await adminClient.delete(`/api/v1/organizations/${orgId}`);
     }, 20000);
 
+    it('a member added directly (in no org) sees the project in their project list', async () => {
+      const persona = await createTestPersona('members-orglist');
+      try {
+        const add = await adminClient.post(`/api/v1/projects/${projectMongoId}/members`, {
+          userId: persona.userId,
+          role: 'viewer'
+        });
+        expect(add.status).toBe(200);
+        const client = axios.create({
+          baseURL: KONG_URL,
+          headers: { Authorization: `Bearer ${await persona.getToken()}` },
+          validateStatus: () => true
+        });
+        const list = await client.get('/api/v1/projects');
+        expect(list.status).toBe(200);
+        expect(list.data.data.map((x) => x._id)).toContain(projectMongoId);
+      } finally {
+        await persona.cleanup();
+      }
+    }, 30000);
+
     it('viewer cannot add a member (403) -- lacks manage_members entirely', async () => {
       const persona = await createTestPersona('viewer-add-attempt');
       try {
