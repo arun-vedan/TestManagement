@@ -2564,27 +2564,6 @@
             ],
             "node-microservice": [
               "uma_protection"
-            ],
-            "realm-management": [
-              "manage-clients",
-              "impersonation",
-              "manage-realm",
-              "view-authorization",
-              "view-users",
-              "view-events",
-              "view-identity-providers",
-              "view-clients",
-              "query-clients",
-              "manage-authorization",
-              "query-realms",
-              "create-client",
-              "manage-identity-providers",
-              "realm-admin",
-              "manage-users",
-              "query-users",
-              "query-groups",
-              "manage-events",
-              "view-realm"
             ]
           },
           "realm": [
@@ -2632,6 +2611,22 @@
   "ssoSessionMaxLifespan": 36000,
   "ssoSessionMaxLifespanRememberMe": 0,
   "userManagedAccessAllowed": true,
+  "users": [
+    {
+      "clientRoles": {
+        "realm-management": [
+          "query-users",
+          "view-users"
+        ]
+      },
+      "enabled": true,
+      "realmRoles": [
+        "default-roles-srckube"
+      ],
+      "serviceAccountClientId": "node-microservice",
+      "username": "service-account-node-microservice"
+    }
+  ],
   "verifiableCredentialsEnabled": false,
   "verifyEmail": true,
   "waitIncrementSeconds": 60,
