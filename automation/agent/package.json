@@ -5,12 +5,15 @@
   "private": true,
   "main": "dist/agent.js",
   "types": "dist/agent.d.ts",
-  "bin": { "srckube-agent": "dist/cli.js" },
+  "bin": {
+    "srckube-agent": "dist/cli.js"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "jest",
     "start": "ts-node --transpile-only src/cli.ts",
+    "pree2e": "npm --prefix ../engine run build",
     "e2e": "ts-node --transpile-only e2e/queue-replay.ts"
   },
   "dependencies": {
