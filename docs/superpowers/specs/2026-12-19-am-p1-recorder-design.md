@@ -125,7 +125,7 @@ Old specs stay valid, because nothing is renamed or removed.
 
 ### Sign-in and saving
 
-- **Device flow.** The agent calls `POST {keycloak}/realms/srckube/protocol/openid-connect/auth/device` with `client_id=mern-app`, which is public with device grant enabled in `keycloak-themes/realm/srckube-realm.json`. It opens `verification_uri_complete` in the recorder's own browser as the first tab, so the tester signs in there. It polls the token endpoint at the `interval` given, and refreshes the access token before it expires. The tester's own identity makes each save audited and checked by `authorize('write')`.
+- **Device flow.** The agent calls `POST {keycloak}/realms/srckube/protocol/openid-connect/auth/device` with `client_id=mern-app`, which is public with device grant enabled in `keycloak-themes/realm/srckube-realm.json`. It opens `verification_uri_complete` in a short-lived browser window of its own, closed once the tester is signed in. The token is needed before the recording browser opens, because the start state is read from the API. It polls the token endpoint at the `interval` given, and refreshes the access token before it expires. The tester's own identity makes each save audited and checked by `authorize('write')`.
 - **Configuration.** `--server <kong url>` (as for the agent), `--keycloak <url>` (default: `SRCKUBE_KEYCLOAK_URL`) and `--project <id>`, which is sent as `X-Project-Id`.
 - **No interactive sign-in.** `SRCKUBE_ACCESS_TOKEN` skips the device flow. CI and the e2e use it, with a service token.
 - **At start.** `GET /api/v1/automation/tests/TC-n` gives `baseVersion` (404 → 0), and loads existing elements. A 404 there only means there's no automated test yet. A test case that doesn't exist is reported when the version save returns 404, and the local file keeps the recording.
@@ -136,6 +136,17 @@ Old specs stay valid, because nothing is renamed or removed.
   4. Print the version number, the save warnings, the "not recorded yet" list and the fragile steps.
 - **A 409 on the version** means someone saved meanwhile. The recorder says so and points to the local file. It doesn't retry with a newer base.
 - **`--no-save`** writes only the file.
+
+### Built differently (rulings made during the build)
+
+- **Events and elements.** Events reach the agent by value, so a page that navigates away straight after an action never loses it. The touched element waits in an in-page registry. The agent fetches it only from the frame and document that sent the event, matched by a per-document id. When it is already gone, as after a form submit, the page's own uniqueness checks from the moment of the event decide which candidates are kept. Holding the navigation instead was tried: Playwright's locators see an empty page while a navigation is held, so it deadlocked.
+- **Fills.** A fill is sent when typing pauses (250 ms) and always before any other action.
+- **Enter.** Enter's synthetic click (implicit form submission) is not recorded a second time.
+- **Tab.** Tab is recorded only on elements that are not text fields.
+- **Passwords.** A field that was ever a password stays a secret.
+- **CSP.** The recording context bypasses the page's CSP, so the toolbar always renders.
+- **Ctrl+C.** Playwright's signal handlers are off, so Ctrl+C saves.
+- **Unsupported inputs.** Date, colour, range and rich-text inputs are noted as not recorded yet.
 
 ### Testing
 
