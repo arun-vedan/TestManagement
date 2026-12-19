@@ -1,4 +1,4 @@
-// Playwright adapter (AM-03): open, click, fill, expect (visible, contains).
+// Playwright adapter (AM-03): open, click, fill, select, press, expect (visible, contains).
 //
 // Failures come back as sentences a manual tester can act on ("Could not find
 // Login.SignIn within 10 s"), never as Playwright's call logs. Waiting is
@@ -71,7 +71,7 @@ function truncate(text: string): string {
 
 export class PlaywrightEngine implements WebEngine {
   readonly id = 'playwright';
-  readonly capabilities = new Set(['keyword:open', 'keyword:click', 'keyword:fill', 'keyword:expect', 'screenshot']);
+  readonly capabilities = new Set(['keyword:open', 'keyword:click', 'keyword:fill', 'keyword:select', 'keyword:press', 'keyword:expect', 'screenshot']);
 
   private browser?: Browser;
   private context?: BrowserContext;
@@ -107,6 +107,14 @@ export class PlaywrightEngine implements WebEngine {
           // Remembered before typing, so a fill that fails half-way is still covered.
           if (step.sensitive) this.secretFields.push(this.locate(step.element));
           await this.act(step.element, 'filled in', (loc) => loc.fill(step.value, { timeout: this.timeoutMs }));
+          break;
+        case 'select':
+          await this.act(step.element, 'selected in', async (loc) => {
+            await loc.selectOption({ label: step.option }, { timeout: this.timeoutMs });
+          });
+          break;
+        case 'press':
+          await this.act(step.element, 'pressed in', (loc) => loc.press(step.key, { timeout: this.timeoutMs }));
           break;
         case 'expect':
           if (step.visible) await this.expectVisible(step.element);

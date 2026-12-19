@@ -36,6 +36,8 @@ export type ResolvedStep =
   | { keyword: 'open'; url: string }
   | { keyword: 'click'; element: ResolvedElement }
   | { keyword: 'fill'; element: ResolvedElement; value: string; sensitive: boolean }
+  | { keyword: 'select'; element: ResolvedElement; option: string }
+  | { keyword: 'press'; element: ResolvedElement; key: 'Enter' | 'Tab' | 'Escape' }
   | { keyword: 'expect'; element: ResolvedElement; visible?: true; contains?: string };
 
 export type StepErrorKind =

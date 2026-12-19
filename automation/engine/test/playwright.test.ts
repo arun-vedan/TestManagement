@@ -26,6 +26,13 @@ async function logIn(password = 'pw-123') {
   expect(await engine.run({ keyword: 'click', element: SignIn })).toMatchObject({ status: 'passed' });
 }
 
+// Fills and submits the login form already open.
+async function logInFilled(password = 'pw-123') {
+  expect(await engine.run({ keyword: 'fill', element: Email, value: 'ann@example.com', sensitive: false })).toMatchObject({ status: 'passed' });
+  expect(await engine.run({ keyword: 'fill', element: Password, value: password, sensitive: true })).toMatchObject({ status: 'passed' });
+  expect(await engine.run({ keyword: 'click', element: SignIn })).toMatchObject({ status: 'passed' });
+}
+
 beforeAll(async () => {
   app = await startLoginApp({ email: 'ann@example.com', password: 'pw-123' });
 });
@@ -42,9 +49,29 @@ afterEach(async () => {
 });
 
 describe('PlaywrightEngine', () => {
-  test('declares the Phase 0 keywords and screenshot, and nothing it cannot do', () => {
-    expect([...engine.capabilities].sort()).toEqual(['keyword:click', 'keyword:expect', 'keyword:fill', 'keyword:open', 'screenshot']);
+  test('declares the web keywords and screenshot, and nothing it cannot do', () => {
+    expect([...engine.capabilities].sort()).toEqual(['keyword:click', 'keyword:expect', 'keyword:fill', 'keyword:open', 'keyword:press', 'keyword:select', 'screenshot']);
     expect(engine.id).toBe('playwright');
+  });
+
+  test('select chooses an option by its label (RC-02)', async () => {
+    await engine.start(session());
+    const Remember = el('Login.RememberMeFor', { strategy: 'label', value: 'Remember me for' });
+    expect(await engine.run({ keyword: 'open', url: `${app.url}/login` })).toMatchObject({ status: 'passed' });
+    expect(await engine.run({ keyword: 'select', element: Remember, option: '30 days' })).toMatchObject({ status: 'passed' });
+    await logInFilled();
+    const Remembered = el('Home.Remembered', { strategy: 'testId', value: 'remembered' });
+    expect(await engine.run({ keyword: 'expect', element: Remembered, contains: 'Remembered for 30 days' })).toMatchObject({ status: 'passed' });
+  });
+
+  test('press Enter in the search box shows results (RC-02)', async () => {
+    await engine.start(session());
+    await logIn();
+    const Search = el('Home.Search', { strategy: 'label', value: 'Search' });
+    expect(await engine.run({ keyword: 'fill', element: Search, value: 'shoes', sensitive: false })).toMatchObject({ status: 'passed' });
+    expect(await engine.run({ keyword: 'press', element: Search, key: 'Enter' })).toMatchObject({ status: 'passed' });
+    const Results = el('Home.Results', { strategy: 'testId', value: 'results' });
+    expect(await engine.run({ keyword: 'expect', element: Results, contains: 'Results for shoes' })).toMatchObject({ status: 'passed' });
   });
 
   test('open, fill, click, expect contains passes', async () => {

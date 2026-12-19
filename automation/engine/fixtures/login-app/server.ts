@@ -29,18 +29,25 @@ ${error ? `<p role="alert">${escapeHtml(error)}</p>` : ''}
 <form method="post" action="/login">
   <label for="email">Email</label> <input id="email" name="email" type="email" autocomplete="off">
   <label for="password">Password</label> <input id="password" name="password" type="password">
+  <label for="remember">Remember me for</label> <select id="remember" name="remember"><option>1 day</option><option>30 days</option></select>
   <button type="submit">Sign in</button>
 </form>`
   );
 }
 
-function homePage(email: string, delayMs: number): string {
+function homePage(email: string, delayMs: number, remember: string): string {
   // JSON.stringify plus < escaping keeps the email inert inside the script.
   const data = JSON.stringify(email).replace(/</g, '\\u003c');
   return page(
     'Home',
     `<main id="main"></main>
+<p data-testid="remembered">Remembered for ${escapeHtml(remember)}</p>
+<label for="q">Search</label> <input id="q" aria-label="Search">
+<p data-testid="results"></p>
 <script>
+  document.getElementById('q').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') document.querySelector('[data-testid=results]').textContent = 'Results for ' + e.target.value;
+  });
   setTimeout(function () {
     var banner = document.createElement('div');
     banner.setAttribute('data-testid', 'banner');
@@ -84,7 +91,14 @@ export function startLoginApp(opts: { email: string; password: string }): Promis
       if (url.pathname === '/login' && req.method === 'POST') {
         const form = new URLSearchParams(await readBody(req));
         if (form.get('email') === opts.email && form.get('password') === opts.password) {
-          res.writeHead(303, { location: '/home', 'set-cookie': `user=${encodeURIComponent(opts.email)}; HttpOnly; Path=/; SameSite=Lax` });
+          const remember = form.get('remember') === '30 days' ? '30 days' : '1 day';
+          res.writeHead(303, {
+            location: '/home',
+            'set-cookie': [
+              `user=${encodeURIComponent(opts.email)}; HttpOnly; Path=/; SameSite=Lax`,
+              `remember=${encodeURIComponent(remember)}; HttpOnly; Path=/; SameSite=Lax`
+            ]
+          });
           return res.end();
         }
         return html(200, loginPage('Wrong email or password'));
@@ -95,7 +109,7 @@ export function startLoginApp(opts: { email: string; password: string }): Promis
           res.writeHead(303, { location: '/login' });
           return res.end();
         }
-        return html(200, homePage(user, 50 + Math.floor(Math.random() * 351)));
+        return html(200, homePage(user, 50 + Math.floor(Math.random() * 351), cookie(req, 'remember') || '1 day'));
       }
       return html(404, page('Not found', '<h1>Not found</h1>'));
     } catch {

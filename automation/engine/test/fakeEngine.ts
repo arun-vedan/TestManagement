@@ -3,7 +3,7 @@ import { Evidence, ResolvedStep, SessionConfig, StepResult, WebEngine } from '..
 /** A scripted engine: records every call and answers from `outcomes`, keyed by step index. */
 export class FakeEngine implements WebEngine {
   id = 'fake';
-  capabilities = new Set(['keyword:open', 'keyword:click', 'keyword:fill', 'keyword:expect', 'screenshot']);
+  capabilities = new Set(['keyword:open', 'keyword:click', 'keyword:fill', 'keyword:select', 'keyword:press', 'keyword:expect', 'screenshot']);
   calls: string[] = [];
   steps: ResolvedStep[] = [];
   private index = 0;

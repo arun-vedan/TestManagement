@@ -70,6 +70,10 @@ function summarise(step: ResolvedStep): string {
       return `Click ${step.element.name}`;
     case 'fill':
       return `Fill ${step.element.name} with ${quote(step.value, step.sensitive)}`;
+    case 'select':
+      return `Select "${step.option}" in ${step.element.name}`;
+    case 'press':
+      return `Press ${step.key} in ${step.element.name}`;
     case 'expect':
       return step.visible ? `Expect ${step.element.name} to be visible` : `Expect ${step.element.name} to contain "${step.contains}"`;
   }
@@ -130,6 +134,8 @@ export async function runSpec(spec: unknown, options: RunOptions): Promise<RunRe
       const v = value(step.fill.value);
       return { keyword: 'fill', element: element(step.fill.element), value: v.value, sensitive: v.sensitive };
     }
+    if ('select' in step) return { keyword: 'select', element: element(step.select.element), option: value(step.select.option).value };
+    if ('press' in step) return { keyword: 'press', element: element(step.press.element), key: step.press.key };
     if ('expect' in step) {
       const e = step.expect;
       return e.visible

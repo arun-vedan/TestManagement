@@ -56,6 +56,23 @@ describe('runSpec', () => {
     ]);
   });
 
+  test('select and press resolve references and read as sentences (RC-02)', async () => {
+    const engine = new FakeEngine();
+    const spec = {
+      ...loginSpec,
+      steps: [
+        { select: { element: 'Login.Email', option: '${data.plan}' } },
+        { press: { element: 'Login.Email', key: 'Enter' } }
+      ]
+    };
+    const opts = options(engine);
+    const result = await runSpec(spec, { ...opts, context: { ...opts.context, data: { plan: '30 days' } } });
+    expect(result.status).toBe('passed');
+    expect(engine.steps[0]).toEqual({ keyword: 'select', element: { name: 'Login.Email', locators: [{ strategy: 'label', value: 'Email' }] }, option: '30 days' });
+    expect(engine.steps[1]).toMatchObject({ keyword: 'press', key: 'Enter' });
+    expect(result.steps.map((s) => s.summary)).toEqual(['Select "30 days" in Login.Email', 'Press Enter in Login.Email']);
+  });
+
   test('stops at first failure and collects evidence', async () => {
     const engine = new FakeEngine({ 3: { status: 'failed', durationMs: 5, error: { kind: 'element-not-found', message: 'Could not find Login.SignIn within 10 s' } } });
     const result = await runSpec(loginSpec, options(engine));
