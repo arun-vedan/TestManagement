@@ -1,7 +1,7 @@
 import { pageName, baseName, NameBook, camel } from '../../src/record/naming';
 import { ElementDescription } from '../../src/record/types';
 
-const d = (over: Partial<ElementDescription>): ElementDescription => ({ tag: 'button', cssPath: 'button', xpath: '/html/body/button', ...over });
+const d = (over: Partial<ElementDescription>): ElementDescription => ({ tag: 'button', role: 'button', cssPath: 'button', xpath: '/html/body/button', ...over });
 
 describe('naming', () => {
   test.each([
@@ -17,12 +17,18 @@ describe('naming', () => {
 
   test('baseName prefers the accessible name, then label, testId, placeholder, tag', () => {
     expect(baseName(d({ name: 'Sign in' }))).toBe('SignIn');
-    expect(baseName(d({ tag: 'input', label: 'E-mail address' }))).toBe('EMailAddress');
-    expect(baseName(d({ tag: 'div', testId: 'save-btn' }))).toBe('SaveBtn');
-    expect(baseName(d({ tag: 'input', placeholder: 'Your city' }))).toBe('YourCity');
-    expect(baseName(d({ tag: 'div' }))).toBe('Div');
+    expect(baseName(d({ tag: 'input', role: 'textbox', label: 'E-mail address' }))).toBe('EMailAddress');
+    expect(baseName(d({ tag: 'div', role: undefined, testId: 'save-btn' }))).toBe('SaveBtn');
+    expect(baseName(d({ tag: 'input', role: undefined, placeholder: 'Your city' }))).toBe('YourCity');
+    expect(baseName(d({ tag: 'div', role: undefined }))).toBe('Div');
     expect(baseName(d({ name: '1 click buy' }))).toBe('Button1ClickBuy');
     expect(baseName(d({ name: '★★★' }))).toBe('Button');
+  });
+
+  test('an element with no role is named by its test id or label before its text', () => {
+    expect(baseName(d({ tag: 'div', role: undefined, name: 'Welcome, ann@example.com', testId: 'banner' }))).toBe('Banner');
+    expect(baseName(d({ tag: 'p', role: undefined, name: 'Total 42', text: 'Total 42' }))).toBe('Total42');
+    expect(baseName(d({ tag: 'button', role: 'button', name: 'Save', testId: 'save-btn' }))).toBe('Save');
   });
 
   test('a long accessible name is cut to five words', () => {

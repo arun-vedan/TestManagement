@@ -28,9 +28,15 @@ export function pageName(url: string): string {
   return 'Home';
 }
 
-/** The name part, from what a person would call the element. */
+/**
+ * The name part, from what a person would call the element. An element with
+ * a role (a button, a field) goes by its accessible name; one without (a
+ * banner, a status line) by its test id or label first, since its text is
+ * usually data that changes ("Welcome, ann@example.com").
+ */
 export function baseName(d: ElementDescription): string {
-  for (const source of [d.name, d.label, d.testId, d.placeholder]) {
+  const sources = d.role ? [d.name, d.label, d.testId, d.placeholder] : [d.testId, d.label, d.name, d.placeholder];
+  for (const source of sources) {
     if (!source) continue;
     const name = pascal(words(source).slice(0, MAX_WORDS));
     if (!name) continue;

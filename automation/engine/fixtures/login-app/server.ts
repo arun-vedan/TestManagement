@@ -58,6 +58,21 @@ function homePage(email: string, delayMs: number, remember: string): string {
   );
 }
 
+// Awkward on purpose for the recorder: two buttons with the same name, a
+// clickable <div> with no name at all, and a file input (not recorded yet).
+function dupesPage(): string {
+  return page(
+    'Dupes',
+    `<h1>Dupes</h1>
+<button type="button" onclick="st('removed 1')">Remove</button>
+<button type="button" onclick="st('removed 2')">Remove</button>
+<div class="tile" onclick="st('div clicked')" style="width:40px;height:40px;background:#ccc"></div>
+<input type="file" id="attachment" aria-label="Attachment">
+<p id="status"></p>
+<script>function st(t) { document.getElementById('status').textContent = t; }</script>`
+  );
+}
+
 function readBody(req: http.IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
     let body = '';
@@ -111,6 +126,7 @@ export function startLoginApp(opts: { email: string; password: string }): Promis
         }
         return html(200, homePage(user, 50 + Math.floor(Math.random() * 351), cookie(req, 'remember') || '1 day'));
       }
+      if (url.pathname === '/dupes' && req.method === 'GET') return html(200, dupesPage());
       return html(404, page('Not found', '<h1>Not found</h1>'));
     } catch {
       return html(500, page('Error', '<h1>Error</h1>'));
