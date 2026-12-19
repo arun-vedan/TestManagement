@@ -12,8 +12,9 @@
 //
 // With --stored (AD-11), the login test is stored first instead of being sent
 // whole: a test case in testRepoService, the four elements in objectRepo and
-// the spec as version 1 in automationService. Jobs are then queued by
-// testCaseId, and each must record automationVersion 1. Everything it
+// the spec in automationService. Jobs are then queued by
+// testCaseId, and each must record automationVersion 2: version 1 adds an
+// API step, which must read back intact and be refused at queue time. Everything it
 // created is removed at the end.
 //
 // Needs TEST_KEYCLOAK_CLIENT_SECRET (as the live suites do) and the stack on
@@ -39,6 +40,8 @@ const args = process.argv.slice(2);
 const runs = Number(args[args.indexOf('--runs') + 1]) || 20;
 const cancelOne = args.includes('--cancel-one');
 const stored = args.includes('--stored');
+// Version 1 of the stored test holds an API step; version 2 is the one that runs.
+const RUN_VERSION = 2;
 
 let spec = {
   spec: 'srckube/v1',
@@ -99,7 +102,25 @@ async function main(): Promise<number> {
         cleanups.push(() => api.delete(`/api/v1/objectrepo/elements/${elementId}`));
       }
       spec = { ...spec, testCase: testCaseId, application };
-      const saved = await api.post(`/api/v1/automation/tests/${testCaseId}/versions`, { spec, baseVersion: 0 });
+
+      // Version 1 adds an API step, which the stack can store but a web
+      // runner cannot run yet: it must read back exactly as sent, and
+      // queueing it must be refused. Version 2, the login test, is what runs.
+      const withApi = { ...spec, steps: [...spec.steps, { apiRequest: { method: 'GET', url: '${env.baseUrl}/login', headers: { 'X-Check': 'a.b <c>' }, save: { page: '$.title' } } }] };
+      const v1 = await api.post(`/api/v1/automation/tests/${testCaseId}/versions`, { spec: withApi, baseVersion: 0 });
+      if (v1.status !== 201) throw new Error(`Saving the API version answered ${v1.status}: ${JSON.stringify(v1.data)}`);
+      const back = await api.get(`/api/v1/automation/tests/${testCaseId}/versions/1`);
+      if (JSON.stringify(back.data.data.spec.steps) !== JSON.stringify(withApi.steps)) {
+        throw new Error(`The API version read back changed: ${JSON.stringify(back.data.data.spec.steps)}`);
+      }
+      const refused = await api.post('/api/v1/jobs', { testCaseId, env: [{ name: 'baseUrl', value: app.url }], data: [{ name: 'email', value: 'ann@example.com' }] });
+      const why = `Step 6 (apiRequest) cannot run on a web runner yet`;
+      if (refused.status !== 400 || refused.data.error !== why) {
+        throw new Error(`Queueing the API version answered ${refused.status}: ${JSON.stringify(refused.data)}`);
+      }
+      console.log(`Stored ${testCaseId} version 1 with an API step: read back intact; queueing it refused ("${why}")`);
+
+      const saved = await api.post(`/api/v1/automation/tests/${testCaseId}/versions`, { spec, baseVersion: 1 });
       if (saved.status !== 201) throw new Error(`Saving the test answered ${saved.status}: ${JSON.stringify(saved.data)}`);
       if (saved.data.warnings.length > 0) throw new Error(`Saving the test warned: ${saved.data.warnings.join('; ')}`);
       console.log(`Stored ${testCaseId} version ${saved.data.data.version} (${application}, ${elements.length} elements)`);
@@ -165,8 +186,8 @@ async function main(): Promise<number> {
       const marks = j.steps.map((s: any) => `${s.status === 'passed' ? '✓' : '✗'}${s.durationMs}`).join(' ');
       console.log(`job ${String(i + 1).padStart(2)}/${runs}  ${jobId.padEnd(8)} ${j.status.padEnd(7)} ${String(ms).padStart(5)} ms  ${j.runnerId}  [${marks}]`);
       if (j.status !== 'passed' || j.steps.length !== 5) failures += 1;
-      if (stored && (j.testCaseId !== testCaseId || j.automationVersion !== 1)) {
-        console.log(`  ✗ ${jobId} records ${j.testCaseId} v${j.automationVersion}, not ${testCaseId} v1`);
+      if (stored && (j.testCaseId !== testCaseId || j.automationVersion !== RUN_VERSION)) {
+        console.log(`  ✗ ${jobId} records ${j.testCaseId} v${j.automationVersion}, not ${testCaseId} v${RUN_VERSION}`);
         failures += 1;
       }
       if (JSON.stringify(j).includes(password)) {
@@ -175,7 +196,7 @@ async function main(): Promise<number> {
       }
     }
     const sorted = [...durations].sort((a, b) => a - b);
-    if (stored) console.log(`every job ran ${testCaseId} automation version 1`);
+    if (stored) console.log(`every job ran ${testCaseId} automation version ${RUN_VERSION}`);
     console.log(`${runs - failures}/${runs} passed · median ${sorted[Math.floor(sorted.length / 2)]} ms · min ${sorted[0]} ms · max ${sorted[sorted.length - 1]} ms (claim to complete, server clock)`);
 
     if (cancelledId) {
