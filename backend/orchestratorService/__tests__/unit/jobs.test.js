@@ -158,10 +158,10 @@ describe('POST /api/v1/jobs — queue a job', () => {
   test('400 for a step a web runner cannot run yet', async () => {
     const { app } = buildApp();
     const body = loginJob();
-    body.spec.steps.push({ 'api.request': { method: 'GET', url: 'http://x' } });
+    body.spec.steps.push({ apiRequest: { method: 'GET', url: 'http://x' } });
     const resp = await queue(app, body);
     expect(resp.status).toBe(400);
-    expect(resp.body.error).toBe('Step 6 (api.request) cannot run on a web runner yet');
+    expect(resp.body.error).toBe('Step 6 (apiRequest) cannot run on a web runner yet');
   });
 
   test('400 when an element has no locators', async () => {

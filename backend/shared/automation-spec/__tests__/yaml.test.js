@@ -26,7 +26,7 @@ describe('YAML serialiser (AM-02)', () => {
         { fill: { element: 'Form.Bool', value: 'true' } },
         { fill: { element: 'Form.Lines', value: 'line one\nline two' } },
         {
-          'api.request': {
+          apiRequest: {
             method: 'POST',
             url: 'http://x/y',
             headers: { 'X-Trace': 'yes' },
@@ -34,7 +34,7 @@ describe('YAML serialiser (AM-02)', () => {
             save: { id: '$.data.id' }
           }
         },
-        { 'expect.value': { of: '${vars.id}', equals: 'abc' } }
+        { expectValue: { of: '${vars.id}', equals: 'abc' } }
       ]
     };
     const text = stringifySpecYaml(awkward);

@@ -11,7 +11,7 @@ describe('validateSpec — step spec v1 (AM-02)', () => {
 
   test('exports the version and the six v1 keywords', () => {
     expect(SPEC_VERSION).toBe('srckube/v1');
-    expect(STEP_KEYWORDS).toEqual(['open', 'click', 'fill', 'expect', 'api.request', 'expect.value']);
+    expect(STEP_KEYWORDS).toEqual(['open', 'click', 'fill', 'expect', 'apiRequest', 'expectValue']);
   });
 
   test('rejects missing spec header', () => {
@@ -81,15 +81,26 @@ describe('validateSpec — step spec v1 (AM-02)', () => {
     expect(neither.errors[0].path).toBe('steps[0].expect');
   });
 
-  test('expect.value needs exactly one comparison', () => {
-    const { errors } = validateSpec(withSteps([{ 'expect.value': { of: '${vars.n}', equals: 1, lessThan: 2 } }]));
+  test('expectValue needs exactly one comparison', () => {
+    const { errors } = validateSpec(withSteps([{ expectValue: { of: '${vars.n}', equals: 1, lessThan: 2 } }]));
     expect(errors).toHaveLength(1);
-    expect(errors[0].path).toBe("steps[0]['expect.value']");
+    expect(errors[0].path).toBe('steps[0].expectValue');
   });
 
-  test('api.request save must be JSONPath', () => {
-    const { errors } = validateSpec(withSteps([{ 'api.request': { method: 'GET', url: 'http://x', save: { n: 'total' } } }]));
-    expect(errors).toEqual([expect.objectContaining({ path: "steps[0]['api.request'].save.n" })]);
+  test('apiRequest save must be JSONPath', () => {
+    const { errors } = validateSpec(withSteps([{ apiRequest: { method: 'GET', url: 'http://x', save: { n: 'total' } } }]));
+    expect(errors).toEqual([expect.objectContaining({ path: 'steps[0].apiRequest.save.n' })]);
+  });
+
+  // The dotted names were renamed because a dotted key cannot be stored:
+  // the security middleware deletes it and Mongo refuses it. No aliases.
+  test('the old dotted keywords are not accepted', () => {
+    for (const step of [
+      { 'api.request': { method: 'GET', url: 'http://x' } },
+      { 'expect.value': { of: '${vars.n}', equals: 1 } }
+    ]) {
+      expect(validateSpec(withSteps([step])).valid).toBe(false);
+    }
   });
 
   test('bad reference namespace is a field-level error', () => {

@@ -131,7 +131,7 @@ describe('runAgent', () => {
   });
 
   test('a spec the engine cannot run completes as error, before any step', async () => {
-    orch.jobs.push(job('JOB-5', { spec: { spec: 'srckube/v1', testCase: 'TC-1', application: 'x', steps: [{ 'api.request': { method: 'GET', url: 'http://x' } }] } }));
+    orch.jobs.push(job('JOB-5', { spec: { spec: 'srckube/v1', testCase: 'TC-1', application: 'x', steps: [{ apiRequest: { method: 'GET', url: 'http://x' } }] } }));
     await runAgent(options());
     expect(orch.steps('JOB-5')).toEqual([]);
     expect(orch.completed['JOB-5']).toMatchObject({ status: 'error', error: { kind: 'unsupported' } });

@@ -3,7 +3,7 @@
 // against these.
 
 export declare const SPEC_VERSION: 'srckube/v1';
-export declare const STEP_KEYWORDS: readonly ['open', 'click', 'fill', 'expect', 'api.request', 'expect.value'];
+export declare const STEP_KEYWORDS: readonly ['open', 'click', 'fill', 'expect', 'apiRequest', 'expectValue'];
 export declare const ELEMENT_PATTERN: string;
 export declare const REFERENCE_NAMESPACES: readonly ['env', 'data', 'secret', 'vars'];
 export declare const schema: Record<string, unknown>;
@@ -19,7 +19,7 @@ export type ExpectStep =
   | { expect: { element: ElementName; visible: true; contains?: never } }
   | { expect: { element: ElementName; contains: string; visible?: never } };
 export interface ApiRequestStep {
-  'api.request': {
+  apiRequest: {
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
     url: string;
     auth?: string;
@@ -30,7 +30,7 @@ export interface ApiRequestStep {
   };
 }
 export interface ExpectValueStep {
-  'expect.value': { of: string } & (
+  expectValue: { of: string } & (
     | { equals: unknown }
     | { notEquals: unknown }
     | { greaterThan: number }

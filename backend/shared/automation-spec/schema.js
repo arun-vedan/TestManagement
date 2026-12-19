@@ -12,7 +12,7 @@
 // bad step produces one precise error instead of six branches of noise.
 
 const SPEC_VERSION = 'srckube/v1';
-const STEP_KEYWORDS = ['open', 'click', 'fill', 'expect', 'api.request', 'expect.value'];
+const STEP_KEYWORDS = ['open', 'click', 'fill', 'expect', 'apiRequest', 'expectValue'];
 
 const ELEMENT_PATTERN = '^[A-Za-z][A-Za-z0-9_]*\\.[A-Za-z][A-Za-z0-9_]*$';
 
@@ -49,7 +49,7 @@ const stepSchemas = {
     properties: { element, visible: { const: true }, contains: text },
     ...exactlyOneOf(['visible', 'contains'])
   },
-  'api.request': {
+  apiRequest: {
     type: 'object',
     additionalProperties: false,
     required: ['method', 'url'],
@@ -66,7 +66,7 @@ const stepSchemas = {
       }
     }
   },
-  'expect.value': {
+  expectValue: {
     type: 'object',
     additionalProperties: false,
     required: ['of'],

@@ -8,7 +8,7 @@
     { "fill": { "element": "Login.Password", "value": "${secret.shopPassword}" } },
     { "click": { "element": "Login.SignIn" } },
     { "expect": { "element": "Home.Banner", "contains": "Welcome" } },
-    { "api.request": { "method": "GET", "url": "${env.apiUrl}/orders", "auth": "shopUser", "save": { "count": "$.total" } } },
-    { "expect.value": { "of": "${vars.count}", "greaterThan": 0 } }
+    { "apiRequest": { "method": "GET", "url": "${env.apiUrl}/orders", "auth": "shopUser", "save": { "count": "$.total" } } },
+    { "expectValue": { "of": "${vars.count}", "greaterThan": 0 } }
   ]
 }

@@ -68,11 +68,11 @@ describe('runSpec', () => {
 
   test('unsupported keyword fails before start', async () => {
     const engine = new FakeEngine();
-    const spec = { ...loginSpec, steps: [...loginSpec.steps, { 'api.request': { method: 'GET', url: 'http://x' } }] };
+    const spec = { ...loginSpec, steps: [...loginSpec.steps, { apiRequest: { method: 'GET', url: 'http://x' } }] };
     const result = await runSpec(spec, options(engine));
     expect(result.status).toBe('failed');
     expect(engine.calls).toEqual([]);
-    expect(result.error).toEqual({ kind: 'unsupported', message: expect.stringContaining('api.request') });
+    expect(result.error).toEqual({ kind: 'unsupported', message: expect.stringContaining('apiRequest') });
     expect(result.error!.message).toContain('step 6');
   });
 
