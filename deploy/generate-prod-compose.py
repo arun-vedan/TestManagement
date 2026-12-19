@@ -82,6 +82,14 @@ MEM_LIMITS = {
 }
 DEFAULT_SERVICE_MEM = "256m"  # Node services idle at ~85m
 
+# Dev-compose services that are deliberately NOT deployed yet. Each one has
+# no image in deploy.yml's build matrix, so letting it through would make
+# `docker compose pull` on the VPS fail and take the whole deploy with it.
+# Remove an entry in the same PR that adds the service to deploy.yml.
+NOT_DEPLOYED = {
+    "orchestratorservice",  # AM-05 skeleton; deploying it is an owner decision
+}
+
 # Credential env vars -> the variable the server's .env supplies.
 # KC_DB_PASSWORD and POSTGRES_PASSWORD are deliberately the SAME variable:
 # Keycloak authenticates to Postgres as that user, so two separate values can
@@ -162,6 +170,8 @@ def main() -> int:
             return 1
         data = yaml.safe_load(src.read_text()) or {}
         for name, svc in (data.get("services") or {}).items():
+            if name in NOT_DEPLOYED:
+                continue
             if name in merged:
                 print(f"duplicate service '{name}' across compose files", file=sys.stderr)
                 return 1
