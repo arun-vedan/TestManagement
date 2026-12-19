@@ -71,4 +71,57 @@ describe('orchestratorService jobs (live)', () => {
     created.push(resp.data.data.jobId);
     expect(resp.data.data.data).toEqual([{ name: 'user.email', value: 'ann@example.com' }]);
   });
+
+  describe('a stored test, queued by testCaseId (AD-11)', () => {
+    const app = 'live-jobs-' + Date.now();
+    let testCaseId;
+    let testCaseMongoId;
+    const elementIds = [];
+
+    beforeAll(async () => {
+      const tc = await client.post('/api/v1/testrepo', { TestCaseSummary: 'AD-11 live stored job', TestCaseDescription: 'x' }, auth());
+      expect(tc.status).toBe(201);
+      testCaseId = tc.data.data.TestCaseId;
+      testCaseMongoId = tc.data.data._id;
+      for (const e of loginJob().elements) {
+        const [page, name] = e.name.split('.');
+        const resp = await client.post('/api/v1/objectrepo/elements', { application: app, page, name, locators: e.locators }, auth());
+        expect(resp.status).toBe(201);
+        elementIds.push(resp.data.data.elementId);
+      }
+      const spec = { ...loginJob().spec, testCase: testCaseId, application: app };
+      const saved = await client.post(`/api/v1/automation/tests/${testCaseId}/versions`, { spec, baseVersion: 0 }, auth());
+      expect(saved.status).toBe(201);
+      expect(saved.data.warnings).toEqual([]);
+    });
+
+    afterAll(async () => {
+      for (const id of elementIds) await client.delete(`/api/v1/objectrepo/elements/${id}`, auth());
+      await client.delete(`/api/v1/testrepo/${testCaseMongoId}`, auth());
+    });
+
+    it('takes the spec from automationService and the locators from objectRepo', async () => {
+      const { env, data } = loginJob();
+      const resp = await client.post('/api/v1/jobs', { testCaseId, env, data }, auth());
+      expect(resp.status).toBe(201);
+      created.push(resp.data.data.jobId);
+      expect(resp.data.data).toMatchObject({ testCaseId, automationVersion: 1, status: 'queued' });
+      expect(resp.data.data.spec.application).toBe(app);
+      expect(resp.data.data.elements.map((e) => e.name).sort()).toEqual(loginJob().elements.map((e) => e.name).sort());
+    });
+
+    it('an element deleted from the object repository is 400 at queue time', async () => {
+      const removed = elementIds.pop();
+      await client.delete(`/api/v1/objectrepo/elements/${removed}`, auth());
+      const { env, data } = loginJob();
+      const resp = await client.post('/api/v1/jobs', { testCaseId, env, data }, auth());
+      expect(resp.status).toBe(400);
+      expect(resp.data.error).toMatch(/is not in the object repository for live-jobs-/);
+    });
+
+    it('a test case with no automated test is 404', async () => {
+      const resp = await client.post('/api/v1/jobs', { testCaseId: 'TC-999999999' }, auth());
+      expect(resp.status).toBe(404);
+    });
+  });
 });

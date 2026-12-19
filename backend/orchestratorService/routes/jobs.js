@@ -6,8 +6,8 @@ const { createJobControllers } = require('../controllers/jobs');
 //
 // TODO(AM-06): queueing and cancelling should require the "run automation"
 // permission once AM-06 defines it; until then they use write.
-function createJobsRouter({ protect, scope, authorizeFn, Job, nextSequence, auditFn, now }) {
-  const c = createJobControllers({ Job, nextSequence, auditFn, now });
+function createJobsRouter({ protect, scope, authorizeFn, Job, nextSequence, auditFn, clients, now }) {
+  const c = createJobControllers({ Job, nextSequence, auditFn, clients, now });
   const router = express.Router();
 
   router

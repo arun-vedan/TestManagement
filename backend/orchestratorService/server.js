@@ -35,6 +35,7 @@ const { createJobsRouter } = require('./routes/jobs');
 const { createAgentRouter } = require('./routes/agent');
 const { createRequireRunner } = require('./middleware/requireRunner');
 const { unlessPath } = require('./lib/unlessPath');
+const { createClients } = require('./lib/clients');
 
 dotenv.config({ path: './config/config.env' });
 
@@ -100,7 +101,8 @@ app.use(
     authorizeFn: authorize,
     Job,
     nextSequence: () => getNextSequence(Job.db, 'job'),
-    auditFn: audit
+    auditFn: audit,
+    clients: createClients()
   })
 );
 

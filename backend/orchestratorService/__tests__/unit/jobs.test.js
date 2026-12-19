@@ -9,9 +9,33 @@ const { errorHandler } = require('@srckube/service-core');
 const Job = require('../../models/job');
 const { createJobsRouter } = require('../../routes/jobs');
 const { memoryStore } = require('../../../shared/test-utils/memoryStore');
-const { loginJob, loginElements } = require('../../testHelpers/fixtures');
+const { loginJob, loginElements, loginSpec } = require('../../testHelpers/fixtures');
+const { DownstreamError } = require('../../lib/clients');
 
-function buildApp({ projectId = 7, role = 'admin', store = memoryStore(Job), now } = {}) {
+// Stand-ins for automationService and objectRepo: TC-1 has versions 1 and 2
+// of the login test; the object repository holds the four login elements.
+function fakeClients({ versions = { 'TC-1': { 1: loginSpec(), 2: loginSpec() } }, elements = loginElements(), down = null } = {}) {
+  const calls = [];
+  return {
+    calls,
+    async getTestVersion(req, testCaseId, version) {
+      calls.push(['getTestVersion', req.projectScope.projectId, testCaseId, version]);
+      if (down === 'automationService') throw new DownstreamError('automationService', 502);
+      const all = versions[testCaseId];
+      if (!all) return null;
+      const n = version === undefined ? Math.max(...Object.keys(all).map(Number)) : version;
+      return all[n] ? { version: n, spec: all[n] } : null;
+    },
+    async resolveElements(req, application, names) {
+      calls.push(['resolveElements', application, names]);
+      if (down === 'objectRepoService') throw new DownstreamError('objectRepoService', 502);
+      const found = elements.filter((e) => names.includes(e.name));
+      return { elements: found, missing: names.filter((n) => !found.some((e) => e.name === n)) };
+    }
+  };
+}
+
+function buildApp({ projectId = 7, role = 'admin', store = memoryStore(Job), now, clients = fakeClients() } = {}) {
   const order = [];
   const audits = [];
   let seq = store.docs.length;
@@ -35,13 +59,14 @@ function buildApp({ projectId = 7, role = 'admin', store = memoryStore(Job), now
     Job: store,
     nextSequence: async () => ++seq,
     auditFn: async (req, details) => void audits.push(details),
+    clients,
     now
   });
   const app = express();
   app.use(express.json());
   app.use('/api/v1/jobs', router);
   app.use(errorHandler);
-  return { app, order, audits, store };
+  return { app, order, audits, store, clients };
 }
 
 const queue = (app, body = loginJob()) => request(app).post('/api/v1/jobs').send(body);
@@ -210,6 +235,123 @@ describe('POST /api/v1/jobs — queue a job', () => {
     const { app, audits } = buildApp();
     await queue(app);
     expect(audits).toEqual([expect.objectContaining({ entityType: 'job', entityId: 'JOB-1', action: 'create' })]);
+  });
+});
+
+describe('POST /api/v1/jobs — queue a stored test', () => {
+  const stored = (over = {}) => ({
+    testCaseId: 'TC-1',
+    env: [{ name: 'baseUrl', value: 'http://localhost:4100' }],
+    data: [{ name: 'email', value: 'ann@example.com' }],
+    ...over
+  });
+
+  test('takes the latest version and the current locators, and records both ids', async () => {
+    const { app, clients } = buildApp();
+    const resp = await queue(app, stored());
+    expect(resp.status).toBe(201);
+    expect(resp.body.data).toMatchObject({ testCaseId: 'TC-1', automationVersion: 2, status: 'queued', spec: loginSpec() });
+    expect(resp.body.data.elements).toEqual(loginElements());
+    expect(clients.calls).toEqual([
+      ['getTestVersion', 7, 'TC-1', undefined],
+      ['resolveElements', 'login-fixture', ['Login.Email', 'Login.Password', 'Login.SignIn', 'Home.Banner']]
+    ]);
+  });
+
+  test('runs a given version', async () => {
+    const { app } = buildApp();
+    const resp = await queue(app, stored({ version: 1 }));
+    expect(resp.status).toBe(201);
+    expect(resp.body.data.automationVersion).toBe(1);
+  });
+
+  test.each([
+    ['text', '1'],
+    ['zero', 0],
+    ['a fraction', 1.5]
+  ])('a version that is %s is 400', async (_label, version) => {
+    const { app } = buildApp();
+    expect((await queue(app, stored({ version }))).status).toBe(400);
+  });
+
+  test('both a spec and a testCaseId is 400', async () => {
+    const { app, store } = buildApp();
+    const resp = await queue(app, { ...loginJob(), testCaseId: 'TC-1' });
+    expect(resp.status).toBe(400);
+    expect(resp.body.error).toBe('Send either spec or testCaseId, not both');
+    expect(store.docs).toHaveLength(0);
+  });
+
+  test('a malformed testCaseId is 400 and asks nobody', async () => {
+    const { app, clients } = buildApp();
+    expect((await queue(app, stored({ testCaseId: 'TC-x' }))).status).toBe(400);
+    expect(clients.calls).toEqual([]);
+  });
+
+  test('a test case with no automated test is 404', async () => {
+    const { app } = buildApp();
+    const resp = await queue(app, stored({ testCaseId: 'TC-9' }));
+    expect(resp.status).toBe(404);
+    expect(resp.body.error).toBe('TC-9 has no automated test');
+  });
+
+  test('an unknown version is 404', async () => {
+    const { app } = buildApp();
+    const resp = await queue(app, stored({ version: 3 }));
+    expect(resp.status).toBe(404);
+    expect(resp.body.error).toBe('TC-1 has no version 3');
+  });
+
+  test('an element missing from the object repository is 400 naming it', async () => {
+    const { app, store } = buildApp({ clients: fakeClients({ elements: loginElements().filter((e) => e.name !== 'Home.Banner') }) });
+    const resp = await queue(app, stored());
+    expect(resp.status).toBe(400);
+    expect(resp.body.error).toBe('Element Home.Banner is not in the object repository for login-fixture');
+    expect(store.docs).toHaveLength(0);
+  });
+
+  test('a stored test still needs its env and data values', async () => {
+    const { app } = buildApp();
+    const resp = await queue(app, stored({ data: [] }));
+    expect(resp.status).toBe(400);
+    expect(resp.body.error).toBe('No value for data.email');
+  });
+
+  test.each([['automationService'], ['objectRepoService']])('%s unreachable is 502 naming it', async (service) => {
+    const { app, store } = buildApp({ clients: fakeClients({ down: service }) });
+    const resp = await queue(app, stored());
+    expect(resp.status).toBe(502);
+    expect(resp.body.error).toBe(`Could not reach ${service}`);
+    expect(store.docs).toHaveLength(0);
+  });
+
+  test('a 403 from automationService is passed on', async () => {
+    const clients = fakeClients();
+    clients.getTestVersion = async () => {
+      throw new DownstreamError('automationService', 403, 'Not a member of this project');
+    };
+    const { app } = buildApp({ clients });
+    const resp = await queue(app, stored());
+    expect(resp.status).toBe(403);
+    expect(resp.body.error).toBe('Not a member of this project');
+  });
+
+  test('an inline job records no test case or version', async () => {
+    const { app, clients } = buildApp();
+    const resp = await queue(app, loginJob());
+    expect(resp.status).toBe(201);
+    expect(resp.body.data.testCaseId).toBeUndefined();
+    expect(resp.body.data.automationVersion).toBeUndefined();
+    expect(clients.calls).toEqual([]);
+  });
+
+  test('the job is a snapshot: a later locator change does not reach it', async () => {
+    const elements = loginElements();
+    const { app } = buildApp({ clients: fakeClients({ elements }) });
+    const resp = await queue(app, stored());
+    elements[0].locators = [{ strategy: 'css', value: '#changed' }];
+    const job = await request(app).get(`/api/v1/jobs/${resp.body.data.jobId}`);
+    expect(job.body.data.elements[0].locators).toEqual([{ strategy: 'label', value: 'Email' }]);
   });
 });
 

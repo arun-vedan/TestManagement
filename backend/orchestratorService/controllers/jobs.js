@@ -1,13 +1,20 @@
 // Queueing, reading and cancelling jobs (EX-05, EX-06). Every query is scoped
 // to req.projectScope.projectId; create takes only spec, elements, env, data
 // and browser from the body, and derives everything else.
+//
+// A job is queued either inline, { spec, elements, env, data, browser }, or
+// from a stored test, { testCaseId, version?, env, data, browser }: then the
+// spec comes from automationService and the current locators from objectRepo,
+// both asked with the caller's own token, and the job is a snapshot of them.
 
 const { ErrorResponse, asyncHandler } = require('@srckube/service-core');
 const { validateSpec } = require('@srckube/automation-spec');
 const { specRequirements } = require('../lib/specRequirements');
 const { expireStale } = require('../lib/stale');
+const { DownstreamError } = require('../lib/clients');
 
 const JOB_ID_RE = /^JOB-[0-9]+$/;
+const TC_RE = /^TC-[0-9]+$/;
 const WEB_KEYWORDS = ['open', 'click', 'fill', 'expect'];
 const STRATEGIES = ['role', 'testId', 'label', 'text', 'css', 'xpath'];
 const BROWSERS = ['chromium', 'firefox', 'webkit'];
@@ -52,21 +59,54 @@ function checkRunnable({ spec, elements, env, data, browser }) {
   return null;
 }
 
-function createJobControllers({ Job, nextSequence, auditFn, now = () => new Date() }) {
+function createJobControllers({ Job, nextSequence, auditFn, clients, now = () => new Date() }) {
   const notFound = () => new ErrorResponse('Job not found', 404);
   const actor = (req) => req.kauth.grant.access_token.content.sub;
   const scoped = (req) => ({ projectId: req.projectScope.projectId });
 
+  /** { spec, elements, testCaseId, automationVersion } for a stored test, or an ErrorResponse. */
+  async function fromStoredTest(req, body) {
+    const { testCaseId, version } = body;
+    if (typeof testCaseId !== 'string' || !TC_RE.test(testCaseId)) return new ErrorResponse('testCaseId must be a test case id such as TC-12', 400);
+    if (version !== undefined && (!Number.isInteger(version) || version < 1)) return new ErrorResponse('version must be a whole number from 1', 400);
+    try {
+      const stored = await clients.getTestVersion(req, testCaseId, version);
+      if (!stored) {
+        return new ErrorResponse(version === undefined ? `${testCaseId} has no automated test` : `${testCaseId} has no version ${version}`, 404);
+      }
+      const names = [...specRequirements(stored.spec).elements];
+      let elements = [];
+      if (names.length > 0) {
+        const resolved = await clients.resolveElements(req, stored.spec.application, names);
+        if (resolved.missing.length > 0) {
+          return new ErrorResponse(`Element ${resolved.missing[0]} is not in the object repository for ${stored.spec.application}`, 400);
+        }
+        elements = resolved.elements;
+      }
+      return { spec: stored.spec, elements, testCaseId, automationVersion: stored.version };
+    } catch (err) {
+      if (err instanceof DownstreamError) return new ErrorResponse(err.message, err.status);
+      throw err;
+    }
+  }
+
   const create = asyncHandler(async (req, res, next) => {
     const body = req.body || {};
-    const spec = body.spec;
+    let source = { spec: body.spec, elements: body.elements };
+    if (body.testCaseId !== undefined) {
+      if (body.spec !== undefined) return next(new ErrorResponse('Send either spec or testCaseId, not both', 400));
+      const stored = await fromStoredTest(req, body);
+      if (stored instanceof ErrorResponse) return next(stored);
+      source = stored;
+    }
+    const spec = source.spec;
     const validation = validateSpec(spec);
     if (!validation.valid) {
       return res.status(400).json({ success: false, error: 'The test is not a valid srckube/v1 spec', errors: validation.errors });
     }
     const job = {
       spec,
-      elements: body.elements === undefined ? [] : body.elements,
+      elements: source.elements === undefined ? [] : source.elements,
       env: body.env === undefined ? [] : body.env,
       data: body.data === undefined ? [] : body.data,
       browser: body.browser === undefined ? 'chromium' : body.browser
@@ -87,6 +127,7 @@ function createJobControllers({ Job, nextSequence, auditFn, now = () => new Date
       projectId: req.projectScope.projectId,
       status: 'queued',
       requiredCapabilities: ['engine:playwright', `browser:${job.browser}`],
+      ...(source.testCaseId ? { testCaseId: source.testCaseId, automationVersion: source.automationVersion } : {}),
       queuedAt: now(),
       createdBy: sub,
       updatedBy: sub

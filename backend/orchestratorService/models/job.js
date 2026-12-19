@@ -50,6 +50,11 @@ const jobSchema = new mongoose.Schema(
     env: { type: [namedValueSchema], default: [] },
     data: { type: [namedValueSchema], default: [] },
     browser: { type: String, enum: ['chromium', 'firefox', 'webkit'], default: 'chromium' },
+    // Set when the job was queued from a stored test (AD-11, RS-01): which
+    // test case and which of its automation versions it runs. Absent on
+    // jobs queued with an inline spec.
+    testCaseId: { type: String },
+    automationVersion: { type: Number },
     // Derived on create, never taken from a request body (EX-07).
     requiredCapabilities: { type: [String], default: [] },
     runnerId: { type: String, default: null },
