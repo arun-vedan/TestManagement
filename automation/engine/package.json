@@ -11,7 +11,8 @@
     "test": "jest"
   },
   "dependencies": {
-    "@srckube/automation-spec": "file:../../backend/shared/automation-spec"
+    "@srckube/automation-spec": "file:../../backend/shared/automation-spec",
+    "playwright-core": "1.59.1"
   },
   "devDependencies": {
     "@types/jest": "^29.5.14",
