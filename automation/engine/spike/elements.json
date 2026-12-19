@@ -1,0 +1,6 @@
+{
+  "Login.Email": [{ "strategy": "label", "value": "Email" }, { "strategy": "css", "value": "#email" }],
+  "Login.Password": [{ "strategy": "label", "value": "Password" }, { "strategy": "css", "value": "#password" }],
+  "Login.SignIn": [{ "strategy": "role", "value": "button", "name": "Sign in" }],
+  "Home.Banner": [{ "strategy": "testId", "value": "banner" }]
+}

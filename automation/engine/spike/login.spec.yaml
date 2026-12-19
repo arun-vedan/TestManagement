@@ -1,0 +1,9 @@
+spec: srckube/v1
+testCase: TC-1
+application: login-fixture
+steps:
+  - open: { url: "${env.baseUrl}/login" }
+  - fill: { element: Login.Email, value: "${data.email}" }
+  - fill: { element: Login.Password, value: "${secret.loginPassword}" }
+  - click: { element: Login.SignIn }
+  - expect: { element: Home.Banner, contains: "Welcome" }
