@@ -27,7 +27,7 @@ steps:
 
 ## Rules
 
-- Each step has exactly one keyword: `open`, `click`, `fill`, `expect`, `apiRequest` or `expectValue`.
+- Each step has exactly one keyword: `open`, `click`, `fill`, `select` (an option by its label), `press` (Enter, Tab or Escape in an element), `expect`, `apiRequest` or `expectValue`.
 - Elements are names in `Page.Element` form, never selectors.
 - `$${` writes a literal `${`.
 - YAML comments are not kept: the database is the source of truth, and YAML is a view of it.

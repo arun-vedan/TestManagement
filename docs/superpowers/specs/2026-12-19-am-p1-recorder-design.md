@@ -55,7 +55,7 @@ All new code is in `automation/agent/src/record/`, plus one CLI subcommand.
 
 | File | Does |
 |---|---|
-| `page/recorder.ts` | The in-page script, self-contained and injected with `addInitScript`. It listens to events, describes the target element, and draws the toolbar in a closed shadow root. It has no imports, because it is serialised into the page. |
+| `page/recorder.ts` | The in-page script, self-contained and injected with `addInitScript`. It listens to events, describes the target element, and draws the toolbar in an open shadow root. It has no imports, because it is serialised into the page. |
 | `candidates.ts` | Builds locator candidates from a page-side description, in OR-02 order: role+name, testId, label, text, css, xpath. |
 | `verify.ts` | Keeps a candidate only when Playwright resolves it to exactly one element and that element is the touched one (compared with `===` in the page). Keeps up to 4. |
 | `naming.ts` | `Page.Name` from the URL path and the element's accessible name, PascalCase, unique within the application. |

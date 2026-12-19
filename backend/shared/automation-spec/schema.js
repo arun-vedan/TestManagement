@@ -12,7 +12,8 @@
 // bad step produces one precise error instead of six branches of noise.
 
 const SPEC_VERSION = 'srckube/v1';
-const STEP_KEYWORDS = ['open', 'click', 'fill', 'expect', 'apiRequest', 'expectValue'];
+const STEP_KEYWORDS = ['open', 'click', 'fill', 'select', 'press', 'expect', 'apiRequest', 'expectValue'];
+const PRESS_KEYS = ['Enter', 'Tab', 'Escape'];
 
 const ELEMENT_PATTERN = '^[A-Za-z][A-Za-z0-9_]*\\.[A-Za-z][A-Za-z0-9_]*$';
 
@@ -41,6 +42,20 @@ const stepSchemas = {
     required: ['element', 'value'],
     // An empty string is a legitimate value to type (clearing a field).
     properties: { element, value: { type: 'string' } }
+  },
+  // Chooses an option of a <select> by its visible label (RC-02).
+  select: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['element', 'option'],
+    properties: { element, option: text }
+  },
+  // A key pressed in an element: Enter submits, Tab moves on, Escape closes (RC-02).
+  press: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['element', 'key'],
+    properties: { element, key: { enum: PRESS_KEYS } }
   },
   expect: {
     type: 'object',

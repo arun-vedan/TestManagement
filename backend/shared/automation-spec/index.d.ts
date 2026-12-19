@@ -3,7 +3,7 @@
 // against these.
 
 export declare const SPEC_VERSION: 'srckube/v1';
-export declare const STEP_KEYWORDS: readonly ['open', 'click', 'fill', 'expect', 'apiRequest', 'expectValue'];
+export declare const STEP_KEYWORDS: readonly ['open', 'click', 'fill', 'select', 'press', 'expect', 'apiRequest', 'expectValue'];
 export declare const ELEMENT_PATTERN: string;
 export declare const REFERENCE_NAMESPACES: readonly ['env', 'data', 'secret', 'vars'];
 export declare const schema: Record<string, unknown>;
@@ -15,6 +15,8 @@ export type ElementName = string;
 export interface OpenStep { open: { url: string } }
 export interface ClickStep { click: { element: ElementName } }
 export interface FillStep { fill: { element: ElementName; value: string } }
+export interface SelectStep { select: { element: ElementName; option: string } }
+export interface PressStep { press: { element: ElementName; key: 'Enter' | 'Tab' | 'Escape' } }
 export type ExpectStep =
   | { expect: { element: ElementName; visible: true; contains?: never } }
   | { expect: { element: ElementName; contains: string; visible?: never } };
@@ -39,7 +41,7 @@ export interface ExpectValueStep {
   );
 }
 
-export type Step = OpenStep | ClickStep | FillStep | ExpectStep | ApiRequestStep | ExpectValueStep;
+export type Step = OpenStep | ClickStep | FillStep | SelectStep | PressStep | ExpectStep | ApiRequestStep | ExpectValueStep;
 
 export interface AutomationSpec {
   spec: 'srckube/v1';

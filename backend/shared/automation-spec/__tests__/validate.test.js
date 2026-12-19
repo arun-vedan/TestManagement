@@ -9,9 +9,9 @@ describe('validateSpec — step spec v1 (AM-02)', () => {
     expect(validateSpec(example)).toEqual({ valid: true, errors: [] });
   });
 
-  test('exports the version and the six v1 keywords', () => {
+  test('exports the version and the eight v1 keywords', () => {
     expect(SPEC_VERSION).toBe('srckube/v1');
-    expect(STEP_KEYWORDS).toEqual(['open', 'click', 'fill', 'expect', 'apiRequest', 'expectValue']);
+    expect(STEP_KEYWORDS).toEqual(['open', 'click', 'fill', 'select', 'press', 'expect', 'apiRequest', 'expectValue']);
   });
 
   test('rejects missing spec header', () => {
@@ -90,6 +90,21 @@ describe('validateSpec — step spec v1 (AM-02)', () => {
   test('apiRequest save must be JSONPath', () => {
     const { errors } = validateSpec(withSteps([{ apiRequest: { method: 'GET', url: 'http://x', save: { n: 'total' } } }]));
     expect(errors).toEqual([expect.objectContaining({ path: 'steps[0].apiRequest.save.n' })]);
+  });
+
+  test('select needs element and option', () => {
+    const { errors } = validateSpec(withSteps([{ select: { element: 'A.B' } }]));
+    expect(errors).toEqual([expect.objectContaining({ path: 'steps[0].select.option', message: 'is required' })]);
+  });
+
+  test('press takes only Enter, Tab or Escape', () => {
+    const { errors } = validateSpec(withSteps([{ press: { element: 'A.B', key: 'Space' } }]));
+    expect(errors).toEqual([expect.objectContaining({ path: 'steps[0].press.key' })]);
+    expect(validateSpec(withSteps([{ press: { element: 'A.B', key: 'Enter' } }])).valid).toBe(true);
+  });
+
+  test('select option may use a reference', () => {
+    expect(validateSpec(withSteps([{ select: { element: 'A.B', option: '${data.plan}' } }])).valid).toBe(true);
   });
 
   // The dotted names were renamed because a dotted key cannot be stored:
