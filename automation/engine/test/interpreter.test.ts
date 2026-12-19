@@ -1,4 +1,4 @@
-import { runSpec, RunOptions } from '../src/interpreter';
+import { runSpec, RunOptions, StepRecord } from '../src/interpreter';
 import { staticElements } from '../src/elements';
 import { FakeEngine } from './fakeEngine';
 
@@ -130,6 +130,43 @@ describe('runSpec', () => {
     const result = await runSpec(loginSpec, options(engine));
     expect(result.status).toBe('failed');
     expect(result.steps[2].result.error).toEqual({ kind: 'error', message: 'browser crashed while typing ••••' });
+    expect(engine.calls[engine.calls.length - 1]).toBe('stop');
+  });
+
+  test('onStep receives each masked record in order', async () => {
+    const seen: StepRecord[] = [];
+    const engine = new FakeEngine();
+    const result = await runSpec(loginSpec, { ...options(engine), onStep: (r) => void seen.push(r) });
+    expect(result.status).toBe('passed');
+    expect(seen.map((r) => r.index)).toEqual([0, 1, 2, 3, 4]);
+    expect(seen[2].summary).toBe('Fill Login.Password with ••••');
+  });
+
+  test('onStep cancel stops after the current step', async () => {
+    const engine = new FakeEngine();
+    const result = await runSpec(loginSpec, { ...options(engine), onStep: (r) => (r.index === 1 ? { cancel: true } : undefined) });
+    expect(result.status).toBe('cancelled');
+    expect(result.steps).toHaveLength(2);
+    expect(engine.calls.slice(-2)).toEqual(['run:fill', 'stop']);
+    expect(result.evidence).toEqual([]);
+  });
+
+  test('cancel on the last step still passes', async () => {
+    const engine = new FakeEngine();
+    const result = await runSpec(loginSpec, { ...options(engine), onStep: (r) => (r.index === 4 ? { cancel: true } : undefined) });
+    expect(result.status).toBe('passed');
+  });
+
+  test('onStep throwing fails the run and still stops', async () => {
+    const engine = new FakeEngine();
+    const result = await runSpec(loginSpec, {
+      ...options(engine),
+      onStep: async (r) => {
+        if (r.index === 1) throw new Error('server said 503 for hunter2-secret');
+      }
+    });
+    expect(result.status).toBe('failed');
+    expect(result.error).toEqual({ kind: 'error', message: expect.stringContaining('could not report step 2') });
     expect(engine.calls[engine.calls.length - 1]).toBe('stop');
   });
 

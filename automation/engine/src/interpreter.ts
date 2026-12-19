@@ -20,6 +20,17 @@ export interface RunOptions {
   elements: ElementResolver;
   context: ResolutionContext;
   session: SessionConfig;
+  /**
+   * Called after each step with its record, already masked. A host streams
+   * steps with it (the local agent reports them to the orchestrator) and can
+   * return { cancel: true } to stop the run after this step (EX-06). A throw
+   * fails the run: the host could not deliver the step.
+   */
+  onStep?: (record: StepRecord) => Promise<StepReply | void> | StepReply | void;
+}
+
+export interface StepReply {
+  cancel?: boolean;
 }
 
 export interface StepRecord {
@@ -32,7 +43,7 @@ export interface StepRecord {
 }
 
 export interface RunResult {
-  status: 'passed' | 'failed';
+  status: 'passed' | 'failed' | 'cancelled';
   steps: StepRecord[];
   evidence: Evidence[];
   /** A failure that belongs to no single step, such as an unsupported keyword or a browser that would not start. */
@@ -161,13 +172,28 @@ export async function runSpec(spec: unknown, options: RunOptions): Promise<RunRe
         result = { status: 'failed', durationMs: Date.now() - started, error: { kind, message: (err as Error).message } };
       }
       if (result.error) result = { ...result, error: { ...result.error, message: mask(result.error.message) } };
-      records.push({ index, keyword, summary: mask(resolved ? summarise(resolved) : `Step ${index + 1} (${keyword})`), result });
+      const record: StepRecord = { index, keyword, summary: mask(resolved ? summarise(resolved) : `Step ${index + 1} (${keyword})`), result };
+      records.push(record);
+      let reply: StepReply | void = undefined;
+      if (options.onStep) {
+        try {
+          reply = await options.onStep(record);
+        } catch (err) {
+          status = 'failed';
+          runError = { kind: 'error', message: mask(`The run could not report step ${index + 1}: ${(err as Error).message}`) };
+          break;
+        }
+      }
       if (result.status === 'failed') {
         status = 'failed';
         break;
       }
+      if (reply && reply.cancel && index < steps.length - 1) {
+        status = 'cancelled';
+        break;
+      }
     }
-    if (status === 'failed') {
+    if (status === 'failed' && !runError) {
       evidence = await engine.evidence(true).catch(() => []);
     }
   } catch (err) {
