@@ -1,0 +1,164 @@
+// The local agent loop (EX-05): heartbeat, claim a job, run it with the
+// engine while reporting each step, complete it, repeat.
+//
+// Everything that leaves this machine (step reports, the completion, log
+// lines) has already been masked by the interpreter: secrets are resolved
+// here, from this machine's environment, and never sent anywhere (GV-02).
+
+import fs from 'fs';
+import path from 'path';
+import { runSpec, staticElements, RunResult, WebEngine, Locator } from '@srckube/automation-engine';
+import { ClaimedJob, Completion, OrchestratorClient, TokenRejectedError } from './client';
+
+export interface AgentOptions {
+  client: OrchestratorClient;
+  engineFactory: () => WebEngine;
+  secrets: (name: string) => string | undefined;
+  outputDir: string;
+  headed: boolean;
+  /** Exit after one job. */
+  once: boolean;
+  log: (line: string) => void;
+  /** Stops the agent; a job in progress is completed as an error. */
+  signal?: AbortSignal;
+  backoffMs?: number[];
+  claimWaitMs?: number;
+  heartbeatMs?: number;
+}
+
+const DEFAULT_BACKOFF = [1000, 2000, 4000, 8000, 16000, 30000];
+const STOPPED: Completion['error'] = { kind: 'error', message: 'The agent was stopped' };
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', done, { once: true });
+    function done() {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    }
+  });
+}
+
+function evidenceOf(result: RunResult): Completion['evidence'] {
+  return result.evidence
+    .filter((e) => fs.existsSync(e.path))
+    .map((e) => ({ kind: 'screenshot' as const, name: path.basename(e.path), contentType: e.contentType, bytes: fs.statSync(e.path).size }));
+}
+
+function completionOf(result: RunResult, stopped: boolean): Completion {
+  if (stopped) return { status: 'error', error: STOPPED, evidence: evidenceOf(result) };
+  // A failure that belongs to no step (unsupported keyword, invalid spec, a
+  // browser that would not start, a report that could not be delivered).
+  if (result.error) return { status: 'error', error: result.error, evidence: evidenceOf(result) };
+  if (result.status === 'failed') {
+    const failed = [...result.steps].reverse().find((s) => s.result.status === 'failed');
+    return { status: 'failed', ...(failed?.result.error ? { error: failed.result.error } : {}), evidence: evidenceOf(result) };
+  }
+  return { status: result.status, evidence: evidenceOf(result) };
+}
+
+async function runJob(job: ClaimedJob, o: AgentOptions): Promise<void> {
+  o.log(`${job.jobId} claimed`);
+  const started = Date.now();
+  let stopped = false;
+  const result = await runSpec(job.spec, {
+    engine: o.engineFactory(),
+    elements: staticElements(job.elements as Record<string, Locator[]>),
+    context: { env: job.env, data: job.data, vars: {}, secrets: o.secrets },
+    session: { browser: job.browser, headless: !o.headed, outputDir: path.join(o.outputDir, job.jobId) },
+    onStep: async (record) => {
+      const { status, durationMs, error } = record.result;
+      o.log(`${job.jobId} step ${record.index + 1} ${status} ${durationMs} ms  ${record.summary}${error ? `: ${error.message}` : ''}`);
+      const reply = await o.client.reportStep(job.jobId, {
+        index: record.index,
+        keyword: record.keyword,
+        summary: record.summary,
+        status,
+        durationMs,
+        ...(error ? { error } : {})
+      });
+      if (o.signal?.aborted) {
+        stopped = true;
+        return { cancel: true };
+      }
+      return reply;
+    }
+  });
+  const completion = completionOf(result, stopped);
+  try {
+    await o.client.complete(job.jobId, completion);
+  } catch (err) {
+    if (err instanceof TokenRejectedError) throw err;
+    o.log(`${job.jobId} could not be completed: ${(err as Error).message}`);
+  }
+  o.log(`${job.jobId} ${completion.status} in ${Date.now() - started} ms${completion.error ? `: ${completion.error.message}` : ''}`);
+}
+
+/** Runs until stopped (or after one job with `once`). Returns the process exit code. */
+export async function runAgent(o: AgentOptions): Promise<number> {
+  const backoff = o.backoffMs ?? DEFAULT_BACKOFF;
+  const waitMs = o.claimWaitMs ?? 25_000;
+  let failures = 0;
+  let tokenRejected = false;
+  let heartbeatTimer: NodeJS.Timeout | undefined;
+
+  const pause = async (err: unknown) => {
+    const delay = backoff[Math.min(failures, backoff.length - 1)];
+    failures += 1;
+    o.log(`Cannot reach the orchestrator (${(err as Error).message}); retrying in ${Math.round(delay / 100) / 10} s`);
+    await sleep(delay, o.signal);
+  };
+
+  try {
+    // Introduce ourselves, retrying until the server answers.
+    for (;;) {
+      if (o.signal?.aborted) return 0;
+      try {
+        const me = await o.client.heartbeat(o.signal);
+        o.log(`Connected as ${me.runnerId} (project ${me.projectId})`);
+        failures = 0;
+        break;
+      } catch (err) {
+        if (err instanceof TokenRejectedError) throw err;
+        if (o.signal?.aborted) return 0;
+        await pause(err);
+      }
+    }
+
+    heartbeatTimer = setInterval(() => {
+      o.client.heartbeat().catch((err) => {
+        if (err instanceof TokenRejectedError) tokenRejected = true;
+      });
+    }, o.heartbeatMs ?? 30_000);
+    heartbeatTimer.unref();
+
+    for (;;) {
+      if (o.signal?.aborted) return 0;
+      if (tokenRejected) throw new TokenRejectedError();
+      let job: ClaimedJob | null;
+      try {
+        job = await o.client.claim(waitMs, o.signal);
+        failures = 0;
+      } catch (err) {
+        if (err instanceof TokenRejectedError) throw err;
+        if (o.signal?.aborted) return 0;
+        await pause(err);
+        continue;
+      }
+      if (!job) continue;
+      await runJob(job, o);
+      if (o.once) return 0;
+    }
+  } catch (err) {
+    if (err instanceof TokenRejectedError) {
+      o.log(err.message);
+      return 2;
+    }
+    throw err;
+  } finally {
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+  }
+}

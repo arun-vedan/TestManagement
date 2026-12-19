@@ -1,0 +1,30 @@
+{
+  "name": "@srckube/automation-agent",
+  "version": "0.1.0",
+  "description": "srckube local agent (EX-05): pulls queued test jobs from the orchestrator and runs them with the automation engine on this machine.",
+  "private": true,
+  "main": "dist/agent.js",
+  "types": "dist/agent.d.ts",
+  "bin": { "srckube-agent": "dist/cli.js" },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "jest",
+    "start": "ts-node --transpile-only src/cli.ts",
+    "e2e": "ts-node --transpile-only e2e/queue-replay.ts"
+  },
+  "dependencies": {
+    "@srckube/automation-engine": "file:../engine",
+    "axios": "^1.7.9"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/jest": "^29.5.14",
+    "@types/node": "^20.17.0",
+    "express": "^4.21.2",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.2.5",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.7.2"
+  }
+}

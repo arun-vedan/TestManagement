@@ -149,7 +149,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   automation:
-    name: automation — spec, engine, orchestrator
+    name: automation — spec, engine, agent, orchestrator
     runs-on: ubuntu-latest
     # AM-02, AM-03 and AM-05. None of this is reached by the jobs above: the
     # syntax and require checks see only backend/**/*.js (so not the
@@ -183,6 +183,14 @@ jobs:
       - name: engine — 20-run login replay
         working-directory: automation/engine
         run: npm run spike
+      # EX-05: the local agent, against an in-process fake orchestrator with
+      # the real engine on headless Chromium (installed above).
+      - name: agent — typecheck and tests
+        working-directory: automation/agent
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
       - name: orchestrator — unit tests
         run: |
           npm ci --no-audit --no-fund --prefix backend/shared/service-core
