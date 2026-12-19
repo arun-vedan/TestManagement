@@ -91,6 +91,13 @@ describe('orchestratorService tenant isolation (AM-05)', () => {
       expect((await client.delete('/api/v1/runners/' + runnerInB, withScope(projectAId))).status).toBe(404);
       expect((await client.get('/api/v1/runners/' + runnerInB, withScope(projectBId))).status).toBe(200);
     });
+
+    // Positive control for DELETE, and the cleanup: once section 2 removes
+    // membership of B, nothing could delete this runner any more.
+    it("DELETE, scoped to B, deregisters B's runner", async () => {
+      expect((await client.delete('/api/v1/runners/' + runnerInB, withScope(projectBId))).status).toBe(200);
+      expect((await client.get('/api/v1/runners/' + runnerInB, withScope(projectBId))).status).toBe(404);
+    });
   });
 
   describe('2. Membership-level authorization (identity is NOT a member of B)', () => {

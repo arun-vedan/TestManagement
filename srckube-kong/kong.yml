@@ -1799,10 +1799,11 @@ services:
   write_timeout: 60000
 # AM-05 -- automation orchestrator. The route ships with kong.yml to every
 # environment, including production, where orchestratorservice is NOT deployed
-# yet: there Kong should answer this path with a 5xx until it is. DB-less
-# Kong is expected to resolve upstream hosts per request, not at config
-# load, leaving the other routes unaffected -- NOT YET VERIFIED against a
-# running Kong (AM Phase 0 report); verify before merging.
+# yet. Verified 2026-12-19 by booting kong:3.4 (the production image) with
+# this file and no orchestratorservice container: the config loads, all other
+# routes answer exactly as before, /api/v1/runners answers 401 to an
+# unauthenticated request, and /healthz/orchestratorservice answers 503
+# "name resolution failed". DB-less Kong resolves upstream hosts per request.
 - connect_timeout: 60000
   enabled: true
   host: orchestratorservice
