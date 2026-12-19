@@ -1,0 +1,23 @@
+{
+  "name": "@srckube/automation-engine",
+  "version": "0.1.0",
+  "description": "srckube automation engine (AM-03): the WebEngine interface, the step interpreter and the Playwright adapter. Shared later by the local agent, runners and the CLI.",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "jest"
+  },
+  "dependencies": {
+    "@srckube/automation-spec": "file:../../backend/shared/automation-spec"
+  },
+  "devDependencies": {
+    "@types/jest": "^29.5.14",
+    "@types/node": "^20.17.0",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.2.5",
+    "typescript": "^5.7.2"
+  }
+}
