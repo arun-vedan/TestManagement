@@ -10,17 +10,6 @@ const { DownstreamError } = require('../lib/clients');
 const TC_RE = /^TC-[0-9]+$/;
 const VERSION_RE = /^[0-9]+$/;
 
-// The standard security stack changes request bodies before they reach a
-// controller: express-mongo-sanitize deletes dotted keys, so an api.request
-// or expect.value step arrives as {}, and xss-clean turns "<" into "&lt;".
-// Bypassing it is an open owner question, so the save says what happened.
-const EMPTY_STEP = (n) =>
-  `Step ${n} arrived empty. Keywords with a dot (api.request, expect.value) are removed by the security middleware and cannot be saved yet`;
-const ESCAPED_LT = (n) =>
-  `Step ${n} contains "&lt;": a "<" in test text is changed to "&lt;" on the way in, so the run will look for "&lt;"`;
-
-const isEmptyStep = (step) => step !== null && typeof step === 'object' && !Array.isArray(step) && Object.keys(step).length === 0;
-
 /** The element names a spec's steps use, in first-use order. */
 function elementRefs(spec) {
   const names = [];
@@ -60,9 +49,6 @@ function createTestControllers({ TestVersion, clients, auditFn }) {
     if (!Number.isInteger(baseVersion) || baseVersion < 0) {
       return next(new ErrorResponse('baseVersion must be the version you started from: 0 for a first save', 400));
     }
-    const steps = spec && Array.isArray(spec.steps) ? spec.steps : [];
-    const emptied = steps.findIndex(isEmptyStep);
-    if (emptied !== -1) return next(new ErrorResponse(EMPTY_STEP(emptied + 1), 400));
     const validation = validateSpec(spec);
     if (!validation.valid) {
       return res.status(400).json({ success: false, error: 'The test is not a valid srckube/v1 spec', errors: validation.errors });
@@ -83,9 +69,6 @@ function createTestControllers({ TestVersion, clients, auditFn }) {
 
     const refs = elementRefs(spec);
     const warnings = [];
-    steps.forEach((step, i) => {
-      if (JSON.stringify(step).includes('&lt;')) warnings.push(ESCAPED_LT(i + 1));
-    });
     if (refs.length > 0) {
       try {
         const { missing } = await clients.resolveElements(req, spec.application, refs);

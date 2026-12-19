@@ -87,6 +87,22 @@ describe('automationService tests (live)', () => {
     expect(versions.data.data[0].version).toBe(latest + 1);
   });
 
+  // 2026-12-19 owner decisions: the keywords lost their dots, and this route
+  // alone skips xss-clean, so both arrive as typed.
+  it('an API step and a "<" in a step are stored as typed', async () => {
+    const latest = (await client.get(`/api/v1/automation/tests/${testCaseId}`, auth())).data.data.version;
+    const typed = [
+      { apiRequest: { method: 'POST', url: '${env.apiUrl}/orders', headers: { 'X-Trace': 'a.b' }, body: { qty: 2 }, save: { id: '$.id' } } },
+      { expectValue: { of: '${vars.id}', notEquals: '' } },
+      { expect: { element: 'Login.Email', contains: 'Total < 10' } }
+    ];
+    const saved = await client.post(`/api/v1/automation/tests/${testCaseId}/versions`, { spec: spec(typed), baseVersion: latest }, auth());
+    expect(saved.status).toBe(201);
+    expect(saved.data.warnings).toEqual([]);
+    const read = await client.get(`/api/v1/automation/tests/${testCaseId}`, auth());
+    expect(read.data.data.spec.steps).toEqual(typed);
+  });
+
   it('a test case that does not exist is 404', async () => {
     const resp = await client.post('/api/v1/automation/tests/TC-999999999/versions', { spec: { ...spec(steps), testCase: 'TC-999999999' }, baseVersion: 0 }, auth());
     expect(resp.status).toBe(404);

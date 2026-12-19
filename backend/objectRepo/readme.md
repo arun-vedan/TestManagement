@@ -23,6 +23,11 @@ preference. A test step names an element `Page.Name` within its spec's
 authorize()`, through Kong at `/api/v1/objectrepo/elements`. The legacy
 `/api/v1/objectrepo` routes and their collection are unchanged.
 
+`/api/v1/objectrepo/elements` is the only route of this service that skips
+xss-clean (owner decision, 2026-12-19), so a locator such as `//td[price<10]`
+is saved as typed. Mongo-sanitize still runs, and the legacy routes keep the
+escaping.
+
 | Route | Action | Does |
 |---|---|---|
 | `GET /` | read | The project's elements, sorted by application, page and name; `?application=`, `?page=`. |

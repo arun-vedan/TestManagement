@@ -68,6 +68,23 @@ describe('objectRepo elements (live)', () => {
     expect(resp.data.data.locators).toEqual([{ strategy: 'role', value: 'button', name: 'Sign in' }, { strategy: 'xpath', value: "//button[@type='submit']" }]);
   });
 
+  // 2026-12-19 owner decision: only the elements route skips xss-clean.
+  it('an XPath holding "<" is stored as typed', async () => {
+    const locators = [{ strategy: 'xpath', value: '//td[price<10]' }];
+    const resp = await client.post(BASE, body({ name: 'CheapRow', locators }), auth());
+    expect(resp.status).toBe(201);
+    created.push(resp.data.data.elementId);
+    const read = await client.get(`${BASE}/${resp.data.data.elementId}`, auth());
+    expect(read.data.data.locators).toEqual(locators);
+  });
+
+  it('the legacy /api/v1/objectrepo route still escapes "<"', async () => {
+    const resp = await client.post('/api/v1/objectrepo', { objectName: 'live-xss-check', primaryProperty: '//td[price<10]' }, auth());
+    expect(resp.status).toBe(201);
+    await client.delete(`/api/v1/objectrepo/${resp.data.data._id}`, auth());
+    expect(resp.data.data.primaryProperty).toBe('//td[price&lt;10]');
+  });
+
   it('the legacy object repository routes still answer', async () => {
     const resp = await client.get('/api/v1/objectrepo', auth());
     expect(resp.status).toBe(200);

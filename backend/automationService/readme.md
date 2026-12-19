@@ -23,6 +23,10 @@ new version; versions never change once saved. Every route is
 `/api/v1/automation/tests`. The Gherkin routes (`/api/v1/automation`,
 `/getstepdef`) and their collection are unchanged.
 
+`/api/v1/automation/tests` is the only route of this service that skips
+xss-clean (owner decision, 2026-12-19), so a `<` in a step is saved as typed.
+Mongo-sanitize still runs, and the Gherkin routes keep the escaping.
+
 | Route | Action | Does |
 |---|---|---|
 | `GET /` | read | The latest version of every test in the project, without specs. |

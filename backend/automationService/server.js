@@ -33,7 +33,7 @@ connectDB();
 
 const automation = require('./routes/automation')
 const TestVersion = require('./models/testVersion')
-const { createTestsRouter } = require('./routes/tests')
+const { createTestsRouter, TESTS_PATH, XSS_EXEMPT_PATHS } = require('./routes/tests')
 const { createClients } = require('./lib/clients')
 
 const app = express();
@@ -82,7 +82,8 @@ app.use(keycloak.middleware());
 
 // Standard security middleware stack (fileupload, mongoSanitize, helmet, xss,
 // rate limiting, hpp, cors) — extracted to shared/service-core in Sprint 1.1.
-applyStandardSecurity(app);
+// Only TESTS_PATH skips xss-clean (2026-12-19 owner decision).
+applyStandardSecurity(app, { xssExemptPaths: XSS_EXEMPT_PATHS });
 
 // Set static folder
 app.use(express.static(path.join(__dirname, 'public')));
@@ -90,7 +91,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 // Mount routers
 // AD-01, AD-11 — automated tests saved per test case, mounted ahead of the
 // legacy Gherkin router so /tests never reaches its /:id routes.
-app.use('/api/v1/automation/tests', createTestsRouter({
+app.use(TESTS_PATH, createTestsRouter({
   protect: () => keycloak.protect(),
   scope: requireProjectScope,
   authorizeFn: authorize,

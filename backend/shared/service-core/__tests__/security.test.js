@@ -135,3 +135,71 @@ describe('applyStandardSecurity + RATE_LIMIT_MAX integration', () => {
     expect(rateLimitMock).toHaveBeenCalledWith(expect.objectContaining({ max: 10000 }));
   });
 });
+
+// 2026-12-19 owner decision: only the automation routes skip xss-clean, so a
+// "<" in a test step or an XPath arrives as typed. Mongo-sanitize stays on
+// every route, and every other route keeps the escaping.
+describe('xssExemptPaths', () => {
+  const { isXssExempt } = require('../security');
+  const PREFIXES = ['/api/v1/automation/tests', '/api/v1/objectrepo/elements'];
+
+  it.each([
+    '/api/v1/automation/tests',
+    '/api/v1/automation/tests/',
+    '/api/v1/automation/tests/TC-1/versions',
+    '/api/v1/objectrepo/elements',
+    '/api/v1/objectrepo/elements/EL-3',
+    // Express routes case-insensitively, so the exemption does too.
+    '/API/v1/Automation/Tests/TC-1'
+  ])('exempts %s', (path) => {
+    expect(isXssExempt(path, PREFIXES)).toBe(true);
+  });
+
+  it.each([
+    '/api/v1/automation',
+    '/api/v1/automation/',
+    '/api/v1/automation/12',
+    '/api/v1/automation/testsuite',
+    '/api/v1/automation/tests-old',
+    '/api/v1/objectrepo',
+    '/api/v1/objectrepo/12',
+    '/api/v1/objectrepo/elementsX',
+    '/x/api/v1/automation/tests'
+  ])('does not exempt %s', (path) => {
+    expect(isXssExempt(path, PREFIXES)).toBe(false);
+  });
+
+  it('exempts nothing by default', () => {
+    expect(isXssExempt('/api/v1/automation/tests', undefined)).toBe(false);
+  });
+
+  it('still registers seven middleware with an exemption', () => {
+    const app = { use: jest.fn(), options: jest.fn() };
+    applyStandardSecurity(app, { xssExemptPaths: PREFIXES });
+    expect(app.use).toHaveBeenCalledTimes(7);
+  });
+
+  // Runs the stack's own sanitizers (registered 2nd and 4th) on a request.
+  function sanitize(path, body, options) {
+    const app = { use: jest.fn(), options: jest.fn() };
+    applyStandardSecurity(app, options);
+    const req = { path, url: path, body, query: {}, params: {}, headers: {} };
+    for (const i of [1, 3]) app.use.mock.calls[i][0](req, {}, () => {});
+    return req.body;
+  }
+
+  it('an exempt route receives "<" unchanged; another route still gets &lt;', () => {
+    const options = { xssExemptPaths: PREFIXES };
+    expect(sanitize('/api/v1/objectrepo/elements', { xpath: '//td[price<10]' }, options)).toEqual({ xpath: '//td[price<10]' });
+    expect(sanitize('/api/v1/objectrepo', { xpath: '//td[price<10]' }, options)).toEqual({ xpath: '//td[price&lt;10]' });
+  });
+
+  it('with no exemption the automation routes escape too', () => {
+    expect(sanitize('/api/v1/automation/tests', { v: 'a<b' })).toEqual({ v: 'a&lt;b' });
+  });
+
+  it('an exempt route still loses dotted and $ keys (mongo-sanitize stays)', () => {
+    const body = sanitize('/api/v1/automation/tests', { 'a.b': 1, $where: 'x', ok: 'y' }, { xssExemptPaths: PREFIXES });
+    expect(body).toEqual({ ok: 'y' });
+  });
+});

@@ -34,7 +34,7 @@ connectDB();
 
 const automation = require('./routes/objectrepo')
 const Element = require('./models/element')
-const { createElementsRouter } = require('./routes/elements')
+const { createElementsRouter, ELEMENTS_PATH, XSS_EXEMPT_PATHS } = require('./routes/elements')
 
 const app = express();
 
@@ -82,7 +82,8 @@ app.use(keycloak.middleware());
 
 // Standard security middleware stack (fileupload, mongoSanitize, helmet, xss,
 // rate limiting, hpp, cors) — extracted to shared/service-core in Sprint 1.1.
-applyStandardSecurity(app);
+// Only ELEMENTS_PATH skips xss-clean (2026-12-19 owner decision).
+applyStandardSecurity(app, { xssExemptPaths: XSS_EXEMPT_PATHS });
 
 // Set static folder
 app.use(express.static(path.join(__dirname, 'public')));
@@ -90,7 +91,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 // Mount routers
 // OR-01..03 — elements, mounted ahead of the legacy router so /elements never
 // reaches its /:id routes.
-app.use('/api/v1/objectrepo/elements', createElementsRouter({
+app.use(ELEMENTS_PATH, createElementsRouter({
   protect: () => keycloak.protect(),
   scope: requireProjectScope,
   authorizeFn: authorize,

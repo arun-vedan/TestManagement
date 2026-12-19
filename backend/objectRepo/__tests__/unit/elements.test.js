@@ -264,3 +264,41 @@ describe('unmatched methods stop here (review fix)', () => {
     expect(reachedLegacy).toBe(false);
   });
 });
+
+describe('through the real security stack (2026-12-19 owner decision)', () => {
+  // Only the elements route skips xss-clean, so a "<" in a locator arrives
+  // as typed. The legacy /api/v1/objectrepo route keeps the escaping.
+  const { applyStandardSecurity } = require('@srckube/service-core');
+  const { ELEMENTS_PATH, XSS_EXEMPT_PATHS } = require('../../routes/elements');
+
+  function realApp() {
+    const store = memoryStore(Element, { unique: UNIQUE });
+    let seq = 0;
+    const app = express();
+    app.use(express.json());
+    applyStandardSecurity(app, { xssExemptPaths: XSS_EXEMPT_PATHS });
+    app.use(ELEMENTS_PATH, createElementsRouter({ ...stubAuth(), Element: store, nextSequence: async () => ++seq, auditFn: async () => {} }));
+    app.post('/api/v1/objectrepo', (req, res) => res.json(req.body));
+    app.use(errorHandler);
+    return app;
+  }
+
+  test('exempts exactly the elements route', () => {
+    expect(ELEMENTS_PATH).toBe(BASE);
+    expect(XSS_EXEMPT_PATHS).toEqual(['/api/v1/objectrepo/elements']);
+  });
+
+  test('an XPath holding "<" saves and reads back unchanged', async () => {
+    const app = realApp();
+    const locators = [{ strategy: 'xpath', value: '//td[price<10]' }];
+    const created = await request(app).post(BASE).send(email({ name: 'CheapRow', locators }));
+    expect(created.status).toBe(201);
+    const read = await request(app).get(`${BASE}/${created.body.data.elementId}`);
+    expect(read.body.data.locators).toEqual(locators);
+  });
+
+  test('the legacy /api/v1/objectrepo route still escapes "<"', async () => {
+    const resp = await request(realApp()).post('/api/v1/objectrepo').send({ xpath: '//td[price<10]' });
+    expect(resp.body).toEqual({ xpath: '//td[price&lt;10]' });
+  });
+});

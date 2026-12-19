@@ -7,6 +7,20 @@ auth (TD-19/TD-20).
 
 ## Usage
 
+### `applyStandardSecurity(app, { rateLimitMax, xssExemptPaths })`
+
+Every service runs fileupload, express-mongo-sanitize, helmet, xss-clean, the rate
+limiter, hpp and cors. Two things happen to every request body without any error:
+keys holding `.` or starting with `$` are deleted, and `<` becomes `&lt;`.
+`xssExemptPaths` lists path prefixes that skip xss-clean only. A prefix matches
+whole path segments and ignores case, as Express routing does. Only the automation
+routes use it (owner decision, 2026-12-19): `/api/v1/automation/tests` and
+`/api/v1/objectrepo/elements`. A prefix must be a router that ends every unmatched
+request itself (with a final `router.all('*')` 404), so an unescaped body never
+falls through to a router mounted after it.
+
+### Installing
+
 In a service's `package.json`:
 
 ```json

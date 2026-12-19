@@ -51,15 +51,35 @@ function resolveRateLimitMax(explicitRateLimitMax) {
 // was deliberately set to 10000 instead of the otherwise-universal 100, so the
 // limit is a configurable option here rather than hardcoded, to avoid quietly
 // making a service more restrictive than it was when migrated onto this.
-function applyStandardSecurity(app, { rateLimitMax } = {}) {
+//
+// xssExemptPaths (2026-12-19 owner decision): path prefixes whose requests
+// skip xss-clean, so a "<" in an automation test step or an XPath arrives as
+// typed instead of as "&lt;". Only the automation routes pass any; every
+// other route keeps the escaping, and mongo-sanitize still runs everywhere.
+// A prefix must be a router that ends unmatched requests itself, so an
+// unescaped body never falls through to a router mounted after it.
+function applyStandardSecurity(app, { rateLimitMax, xssExemptPaths } = {}) {
   app.use(fileupload());
   app.use(mongoSanitize());
   app.use(helmet());
-  app.use(xss());
+  const cleanXss = xss();
+  app.use((req, res, next) => (isXssExempt(req.path, xssExemptPaths) ? next() : cleanXss(req, res, next)));
   app.use(rateLimit({ windowMs: 10 * 60 * 1000, max: resolveRateLimitMax(rateLimitMax) }));
   app.use(hpp());
   app.use(cors());
   app.options('*', cors());
 }
 
-module.exports = { applyStandardSecurity, resolveRateLimitMax };
+// True when path is one of the prefixes or below it, segment by segment
+// ("/a/tests" covers "/a/tests/TC-1" but not "/a/testsuite"). Case is
+// ignored because Express routes case-insensitively.
+function isXssExempt(path, prefixes) {
+  if (!prefixes || typeof path !== 'string') return false;
+  const p = path.toLowerCase();
+  return prefixes.some((prefix) => {
+    const base = prefix.toLowerCase().replace(/\/+$/, '');
+    return p === base || p.startsWith(`${base}/`);
+  });
+}
+
+module.exports = { applyStandardSecurity, resolveRateLimitMax, isXssExempt };

@@ -5,6 +5,12 @@ const { createTestControllers } = require('../controllers/tests');
 // Every route: keycloak.protect() → requireProjectScope() → authorize(action)
 // (GV-04). The middleware arrive as arguments so the unit tests can check
 // that order; the server passes the real ones.
+const TESTS_PATH = '/api/v1/automation/tests';
+// The only route of this service that skips xss-clean (2026-12-19 owner
+// decision), so "<" in a step arrives as typed. Safe because the router ends
+// every unmatched request itself; the legacy router keeps the escaping.
+const XSS_EXEMPT_PATHS = [TESTS_PATH];
+
 function createTestsRouter({ protect, scope, authorizeFn, TestVersion, clients, auditFn }) {
   const c = createTestControllers({ TestVersion, clients, auditFn });
   const router = express.Router();
@@ -26,4 +32,4 @@ function createTestsRouter({ protect, scope, authorizeFn, TestVersion, clients, 
   return router;
 }
 
-module.exports = { createTestsRouter };
+module.exports = { createTestsRouter, TESTS_PATH, XSS_EXEMPT_PATHS };

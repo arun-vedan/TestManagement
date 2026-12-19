@@ -242,39 +242,59 @@ describe('saving', () => {
   });
 });
 
-describe('what the security stack does to a body (review fixes)', () => {
-  // express-mongo-sanitize deletes dotted keys, so an api.request or
-  // expect.value step arrives as {}; xss-clean turns "<" into "&lt;".
-  test('a step that arrived empty is 400 saying why, not a bare schema error', async () => {
-    const { app, store } = buildApp();
-    const resp = await save(app, 'TC-1', { spec: loginSpec({ steps: [{ open: { url: 'https://example.com' } }, {}] }), baseVersion: 0 });
-    expect(resp.status).toBe(400);
-    expect(resp.body.error).toBe('Step 2 arrived empty. Keywords with a dot (api.request, expect.value) are removed by the security middleware and cannot be saved yet');
-    expect(store.docs).toHaveLength(0);
-  });
+describe('through the real security stack (2026-12-19 owner decisions)', () => {
+  // The keywords lost their dots (apiRequest, expectValue), so mongo-sanitize
+  // no longer deletes them; and this route alone skips xss-clean, so "<"
+  // arrives as typed. The legacy Gherkin route keeps the escaping.
+  const { applyStandardSecurity } = require('@srckube/service-core');
+  const { TESTS_PATH, XSS_EXEMPT_PATHS } = require('../../routes/tests');
 
-  test('text that holds &lt; saves with a warning that "<" was changed', async () => {
-    const { app } = buildApp();
-    const steps = [...loginSpec().steps.slice(0, 3), { expect: { element: 'Home.Banner', contains: 'a &lt; b' } }];
-    const resp = await save(app, 'TC-1', { spec: loginSpec({ steps }), baseVersion: 0 });
-    expect(resp.status).toBe(201);
-    expect(resp.body.warnings).toEqual(['Step 4 contains "&lt;": a "<" in test text is changed to "&lt;" on the way in, so the run will look for "&lt;"']);
-  });
-});
-
-describe('through the real security stack', () => {
-  test('an api.request step reaches the controller empty, and the save says why', async () => {
-    const { applyStandardSecurity } = require('@srckube/service-core');
-    const auth = stubAuth();
+  function realApp() {
     const app = express();
     app.use(express.json());
-    applyStandardSecurity(app);
-    app.use(BASE, createTestsRouter({ ...auth, TestVersion: memoryStore(TestVersion, { unique: UNIQUE }), clients: fakeClients(), auditFn: async () => {} }));
+    applyStandardSecurity(app, { xssExemptPaths: XSS_EXEMPT_PATHS });
+    app.use(TESTS_PATH, createTestsRouter({ ...stubAuth(), TestVersion: memoryStore(TestVersion, { unique: UNIQUE }), clients: fakeClients(), auditFn: async () => {} }));
+    app.post('/api/v1/automation', (req, res) => res.json(req.body));
     app.use(errorHandler);
-    const spec = loginSpec({ steps: [{ 'api.request': { method: 'GET', url: 'https://example.com' } }] });
-    const resp = await request(app).post(`${BASE}/TC-1/versions`).send({ spec, baseVersion: 0 });
+    return app;
+  }
+
+  test('exempts exactly the tests route', () => {
+    expect(TESTS_PATH).toBe(BASE);
+    expect(XSS_EXEMPT_PATHS).toEqual(['/api/v1/automation/tests']);
+  });
+
+  test('an API step saves and reads back intact', async () => {
+    const app = realApp();
+    const steps = [
+      { apiRequest: { method: 'POST', url: '${env.apiUrl}/orders', headers: { 'X-Trace': 'a.b' }, body: { qty: 2 }, save: { id: '$.id' } } },
+      { expectValue: { of: '${vars.id}', notEquals: '' } }
+    ];
+    const saved = await request(app).post(`${BASE}/TC-1/versions`).send({ spec: loginSpec({ steps }), baseVersion: 0 });
+    expect(saved.status).toBe(201);
+    const read = await request(app).get(`${BASE}/TC-1`);
+    expect(read.body.data.spec.steps).toEqual(steps);
+  });
+
+  test('a step value holding "<" saves and reads back unchanged, with no warning', async () => {
+    const app = realApp();
+    const steps = [...loginSpec().steps.slice(0, 3), { expect: { element: 'Home.Banner', contains: 'Total < 10 & "ok"' } }];
+    const saved = await request(app).post(`${BASE}/TC-1/versions`).send({ spec: loginSpec({ steps }), baseVersion: 0 });
+    expect(saved.status).toBe(201);
+    expect(saved.body.warnings).toEqual([]);
+    const read = await request(app).get(`${BASE}/TC-1`);
+    expect(read.body.data.spec.steps[3].expect.contains).toBe('Total < 10 & "ok"');
+  });
+
+  test('the legacy /api/v1/automation route still escapes "<"', async () => {
+    const resp = await request(realApp()).post('/api/v1/automation').send({ feature: 'a<b' });
+    expect(resp.body).toEqual({ feature: 'a&lt;b' });
+  });
+
+  test('an empty step is an ordinary schema error now', async () => {
+    const resp = await request(realApp()).post(`${BASE}/TC-1/versions`).send({ spec: loginSpec({ steps: [{}] }), baseVersion: 0 });
     expect(resp.status).toBe(400);
-    expect(resp.body.error).toMatch(/^Step 1 arrived empty/);
+    expect(JSON.stringify(resp.body)).not.toMatch(/arrived empty/);
   });
 });
 
