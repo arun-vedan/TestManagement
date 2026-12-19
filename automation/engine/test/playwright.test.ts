@@ -111,6 +111,34 @@ describe('PlaywrightEngine', () => {
     expect(fs.readFileSync(evidence[0].path).subarray(1, 4).toString()).toBe('PNG');
   });
 
+  // GV-02: a secret typed into a plain text field must not show in failure
+  // evidence. Two different secrets give identical screenshots only if the
+  // field is covered; the control proves the screenshots can tell them apart.
+  async function screenshotAfterFill(value: string, sensitive: boolean): Promise<Buffer> {
+    const e = new PlaywrightEngine();
+    try {
+      await e.start(session());
+      await e.run({ keyword: 'open', url: `${app.url}/login` });
+      expect(await e.run({ keyword: 'fill', element: Email, value, sensitive })).toMatchObject({ status: 'passed' });
+      const [shot] = await e.evidence(true);
+      return fs.readFileSync(shot.path);
+    } finally {
+      await e.stop();
+    }
+  }
+
+  test('failure screenshots cover fields that were filled with a secret', async () => {
+    const a = await screenshotAfterFill('first-secret-AAAA', true);
+    const b = await screenshotAfterFill('other-secret-ZZZZ', true);
+    expect(a.equals(b)).toBe(true);
+  });
+
+  test('failure screenshots show fields filled with ordinary values (control)', async () => {
+    const a = await screenshotAfterFill('first-secret-AAAA', false);
+    const b = await screenshotAfterFill('other-secret-ZZZZ', false);
+    expect(a.equals(b)).toBe(false);
+  });
+
   test('no evidence when the run did not fail, or before start', async () => {
     expect(await engine.evidence(true)).toEqual([]);
     await engine.start(session());

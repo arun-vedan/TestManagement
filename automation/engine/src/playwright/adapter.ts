@@ -79,10 +79,13 @@ export class PlaywrightEngine implements WebEngine {
   private timeoutMs = DEFAULT_TIMEOUT_MS;
   private outputDir = '';
   private screenshots = 0;
+  /** Fields that were given a secret; covered in every screenshot (GV-02). */
+  private secretFields: PwLocator[] = [];
 
   async start(session: SessionConfig): Promise<void> {
     this.timeoutMs = session.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.outputDir = session.outputDir;
+    this.secretFields = [];
     this.browser = await launchers[session.browser].launch({ headless: session.headless });
     this.context = await this.browser.newContext({ viewport: session.viewport, locale: session.locale });
     this.page = await this.context.newPage();
@@ -101,6 +104,8 @@ export class PlaywrightEngine implements WebEngine {
           await this.act(step.element, 'clicked', (loc) => loc.click({ timeout: this.timeoutMs }));
           break;
         case 'fill':
+          // Remembered before typing, so a fill that fails half-way is still covered.
+          if (step.sensitive) this.secretFields.push(this.locate(step.element));
           await this.act(step.element, 'filled in', (loc) => loc.fill(step.value, { timeout: this.timeoutMs }));
           break;
         case 'expect':
@@ -120,7 +125,7 @@ export class PlaywrightEngine implements WebEngine {
     fs.mkdirSync(this.outputDir, { recursive: true });
     this.screenshots += 1;
     const file = path.join(this.outputDir, `failure-${this.screenshots}.png`);
-    await this.page.screenshot({ path: file, fullPage: true });
+    await this.page.screenshot({ path: file, fullPage: true, mask: this.secretFields });
     return [{ kind: 'screenshot', path: file, contentType: 'image/png' }];
   }
 
