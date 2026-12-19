@@ -163,6 +163,16 @@ describe('runAgent', () => {
     expect(orch.completed['JOB-7']).toEqual({ status: 'error', error: { kind: 'error', message: 'The agent was stopped' }, evidence: [] });
   });
 
+  test('stopping during the last step still reports the run that finished', async () => {
+    const controller = new AbortController();
+    orch.onStep = (body) => {
+      if (body.index === 4) controller.abort();
+    };
+    orch.jobs.push(job('JOB-8'));
+    expect(await runAgent(options({ signal: controller.signal, once: false }))).toBe(0);
+    expect(orch.completed['JOB-8']).toEqual({ status: 'passed', evidence: [] });
+  });
+
   test('stopping while idle exits 0 without completing anything', async () => {
     const controller = new AbortController();
     const running = runAgent(options({ signal: controller.signal, once: false }));

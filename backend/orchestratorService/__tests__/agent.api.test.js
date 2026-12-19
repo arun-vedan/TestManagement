@@ -100,6 +100,35 @@ describe('orchestratorService agent protocol (live)', () => {
     expect((await client.post('/api/v1/agent/jobs/claim', { waitMs: 300 }, agent())).status).toBe(204);
   });
 
+  // The claim's capability match and its compare-and-set run in Mongo itself;
+  // these two prove them on the real database, not only the unit tests' store.
+  it('claim skips a job whose capabilities the runner lacks (matched in Mongo)', async () => {
+    const firefox = (await client.post('/api/v1/jobs', { ...loginJob(), browser: 'firefox' }, auth())).data.data.jobId;
+    const chromium = (await client.post('/api/v1/jobs', loginJob(), auth())).data.data.jobId;
+    const claimed = await client.post('/api/v1/agent/jobs/claim', { waitMs: 0 }, agent());
+    expect(claimed.data.data.jobId).toBe(chromium);
+    await client.post(`/api/v1/agent/jobs/${chromium}/complete`, { status: 'passed' }, agent());
+    expect((await client.get(`/api/v1/jobs/${firefox}`, auth())).data.data.status).toBe('queued');
+    await client.post(`/api/v1/jobs/${firefox}/cancel`, {}, auth());
+  });
+
+  it('two runners racing for one job: exactly one wins', async () => {
+    const reg = await client.post('/api/v1/runners', { name: `live-agent-2-${Date.now()}`, kind: 'local', capabilities: ['engine:playwright', 'browser:chromium'] }, auth());
+    const second = { headers: { 'X-Runner-Token': reg.data.registrationToken } };
+    try {
+      const { jobId } = (await client.post('/api/v1/jobs', loginJob(), auth())).data.data;
+      const answers = await Promise.all([
+        client.post('/api/v1/agent/jobs/claim', { waitMs: 0 }, agent()),
+        client.post('/api/v1/agent/jobs/claim', { waitMs: 0 }, second)
+      ]);
+      expect(answers.map((r) => r.status).sort()).toEqual([200, 204]);
+      const winner = answers[0].status === 200 ? agent() : second;
+      await client.post(`/api/v1/agent/jobs/${jobId}/complete`, { status: 'passed' }, winner);
+    } finally {
+      await client.delete(`/api/v1/runners/${reg.data.data.runnerId}`, auth());
+    }
+  });
+
   it('deregistering the runner revokes its token at once', async () => {
     expect((await client.delete(`/api/v1/runners/${runner.runnerId}`, auth())).status).toBe(200);
     runner = null;

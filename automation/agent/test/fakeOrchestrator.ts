@@ -21,6 +21,8 @@ export class FakeOrchestrator {
   cancelAfterStep: number | null = null;
   claimFailures = 0;
   rejectToken = false;
+  /** Called with each step report before it is answered. */
+  onStep: ((body: any) => void) | null = null;
   url = '';
   private server?: http.Server;
   private onComplete: Array<() => void> = [];
@@ -45,6 +47,7 @@ export class FakeOrchestrator {
       res.status(204).end();
     });
     app.post('/api/v1/agent/jobs/:jobId/steps', (req, res) => {
+      if (this.onStep) this.onStep(req.body);
       const cancel = this.cancelAfterStep !== null && req.body.index >= this.cancelAfterStep;
       res.json({ success: true, data: { cancel } });
     });

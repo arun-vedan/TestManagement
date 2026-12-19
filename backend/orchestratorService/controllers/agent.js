@@ -54,31 +54,52 @@ function createAgentControllers({ Job, pollMs = 250, maxWaitMs = 25000, now = ()
     res.status(200).json({ success: true, data: { runnerId, projectId, capabilities: [...capabilities] } });
   });
 
-  async function tryClaim(runner) {
-    const have = new Set(runner.capabilities);
-    const candidates = await Job.find({ projectId: runner.projectId, status: 'queued' }).sort({ queuedAt: 1, id: 1 }).limit(20);
-    for (const job of candidates) {
-      if (!job.requiredCapabilities.every((c) => have.has(c))) continue;
-      const at = now();
-      // Compare-and-set on status: of two runners racing for one job, one wins.
-      const claimed = await Job.findOneAndUpdate(
-        { _id: job._id, status: 'queued' },
-        { status: 'running', runnerId: runner.runnerId, startedAt: at, lastReportAt: at },
-        { new: true }
-      );
-      if (claimed) return claimed;
-    }
-    return null;
+  // One atomic step: the oldest queued job in the runner's project none of
+  // whose required capabilities the runner lacks. Matching in the query, not
+  // after it, means jobs no runner here can take never hide the ones it can.
+  // Of two runners racing for one job, the database lets exactly one win.
+  function tryClaim(runner) {
+    const at = now();
+    return Job.findOneAndUpdate(
+      {
+        projectId: runner.projectId,
+        status: 'queued',
+        requiredCapabilities: { $not: { $elemMatch: { $nin: [...runner.capabilities] } } }
+      },
+      { status: 'running', runnerId: runner.runnerId, startedAt: at, lastReportAt: at },
+      { sort: { queuedAt: 1, id: 1 }, new: true }
+    );
+  }
+
+  // Undo a claim nobody will run: the job goes back to the queue untouched.
+  function release(job, runner) {
+    return Job.findOneAndUpdate(
+      { _id: job._id, status: 'running', runnerId: runner.runnerId },
+      { status: 'queued', runnerId: null, startedAt: null, lastReportAt: null }
+    );
   }
 
   // Long-poll: answer as soon as there is work, or 204 once waitMs runs out.
+  // An agent that stops while waiting (Ctrl-C, restart, lost network) must not
+  // claim a job it will never run, so the wait ends when the connection does.
+  // (req.aborted stays false once express.json() has read the body; the
+  // response's close event is what reports a client that went away.)
   const claim = asyncHandler(async (req, res) => {
     const requested = Number((req.body || {}).waitMs);
     const waitMs = Number.isFinite(requested) ? Math.min(Math.max(requested, 0), maxWaitMs) : 0;
     const deadline = Date.now() + waitMs;
+    let gone = false;
+    res.on('close', () => {
+      if (!res.writableEnded) gone = true;
+    });
     await expireStale(Job, { projectId: req.runner.projectId }, now());
     for (;;) {
+      if (gone) return undefined;
       const job = await tryClaim(req.runner);
+      if (job && (gone || req.socket.destroyed)) {
+        await release(job, req.runner);
+        return undefined;
+      }
       if (job) {
         const { jobId, spec, elements, env, data, browser } = job.toJSON();
         return res.status(200).json({
@@ -87,7 +108,7 @@ function createAgentControllers({ Job, pollMs = 250, maxWaitMs = 25000, now = ()
         });
       }
       const left = deadline - Date.now();
-      if (left <= 0 || req.aborted) return res.status(204).end();
+      if (left <= 0) return res.status(204).end();
       await sleep(Math.min(pollMs, left));
     }
   });

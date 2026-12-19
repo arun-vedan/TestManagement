@@ -183,6 +183,38 @@ describe('POST /jobs/claim', () => {
     expect(answers.map((r) => r.status).sort()).toEqual([200, 204]);
   });
 
+  test('a runner is not starved by many older jobs it cannot run', async () => {
+    const { app, runners, jobs } = buildApp();
+    const { token } = await addRunner(runners);
+    for (let i = 0; i < 25; i += 1) await addJob(jobs, { browser: 'firefox', queuedAt: new Date(Date.UTC(2026, 11, 19, 10, i)) });
+    const chromium = await addJob(jobs, { queuedAt: new Date(Date.UTC(2026, 11, 19, 11, 0)) });
+    const resp = await claim(app, token);
+    expect(resp.status).toBe(200);
+    expect(resp.body.data.jobId).toBe(chromium.jobId);
+  });
+
+  test('a claim whose agent went away leaves later jobs queued', async () => {
+    const { app, runners, jobs } = buildApp();
+    const { token } = await addRunner(runners);
+    const server = app.listen(0);
+    const port = server.address().port;
+    const controller = new AbortController();
+    const pending = fetch(`http://127.0.0.1:${port}/api/v1/agent/jobs/claim`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-runner-token': token },
+      body: JSON.stringify({ waitMs: 200 }),
+      signal: controller.signal
+    }).catch(() => null);
+    await new Promise((r) => setTimeout(r, 30));
+    controller.abort();
+    await pending;
+    await new Promise((r) => setTimeout(r, 20));
+    await addJob(jobs);
+    await new Promise((r) => setTimeout(r, 250));
+    server.close();
+    expect(jobs.docs[0]).toMatchObject({ status: 'queued', runnerId: null });
+  });
+
   test('a stale running job becomes error before claiming', async () => {
     let clock = new Date('2026-12-19T10:00:00Z');
     const { app, runners, jobs } = buildApp({ now: () => clock });

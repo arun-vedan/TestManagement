@@ -63,7 +63,7 @@ function completionOf(result: RunResult, stopped: boolean): Completion {
 async function runJob(job: ClaimedJob, o: AgentOptions): Promise<void> {
   o.log(`${job.jobId} claimed`);
   const started = Date.now();
-  let stopped = false;
+  let stopAsked = false;
   const result = await runSpec(job.spec, {
     engine: o.engineFactory(),
     elements: staticElements(job.elements as Record<string, Locator[]>),
@@ -81,13 +81,15 @@ async function runJob(job: ClaimedJob, o: AgentOptions): Promise<void> {
         ...(error ? { error } : {})
       });
       if (o.signal?.aborted) {
-        stopped = true;
+        stopAsked = true;
         return { cancel: true };
       }
       return reply;
     }
   });
-  const completion = completionOf(result, stopped);
+  // The interpreter ignores a cancel on the last step, so a stop asked for
+  // then still leaves a finished run: report what actually happened.
+  const completion = completionOf(result, stopAsked && result.status === 'cancelled');
   try {
     await o.client.complete(job.jobId, completion);
   } catch (err) {

@@ -15,7 +15,8 @@ The local agent (EX-05). It runs queued srckube tests on your own machine: it as
 4. Start it:
 
    ```sh
-   SRCKUBE_SECRET_LOGINPASSWORD=... npx srckube-agent --server https://srckube.example --token-file ~/.srckube/runner-token
+   cd automation/agent && npm ci
+   SRCKUBE_SECRET_LOGINPASSWORD=... npm start -- --server https://srckube.example --token-file ~/.srckube/runner-token
    ```
 
 | Option | Does |
@@ -26,7 +27,7 @@ The local agent (EX-05). It runs queued srckube tests on your own machine: it as
 | `--once` | Exits after one job. |
 | `--output-dir <dir>` | Where failure screenshots go; default `~/.srckube/agent/runs/<jobId>`. Only their names and sizes are reported. |
 
-Ctrl-C stops the agent; a job in progress is reported as an error ("The agent was stopped"). Exit codes: 0 stopped, 2 token rejected (runner deregistered), 64 bad options.
+Ctrl-C stops the agent at the next step boundary; a job cut short is reported as an error ("The agent was stopped"). A step can take up to its 10 s timeout, so give the agent at least that long to stop (for example `docker stop -t 15`); if it is killed first, the job becomes an error after 5 minutes without reports. Exit codes: 0 stopped, 2 token rejected (runner deregistered), 64 bad options.
 
 ## Develop
 

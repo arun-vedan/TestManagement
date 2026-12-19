@@ -12,6 +12,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "jest",
+    "prestart": "npm --prefix ../engine run build",
     "start": "ts-node --transpile-only src/cli.ts",
     "pree2e": "npm --prefix ../engine run build",
     "e2e": "ts-node --transpile-only e2e/queue-replay.ts"

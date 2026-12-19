@@ -1,7 +1,8 @@
 // An in-memory stand-in for a mongoose model, holding real documents so
 // schema validation, defaults and toJSON are the production ones. It supports
-// the query shapes the orchestrator uses: equality, $lt, $in; sort, limit,
-// select; findOneAndUpdate with plain fields (as $set) and $push; updateMany.
+// the query shapes the orchestrator uses: equality, $lt, $in, $ne, and on
+// arrays $not/$elemMatch/$nin; sort, limit, select; findOneAndUpdate with
+// plain fields (as $set), $push and a sort option; updateMany.
 // Each write is synchronous between its check and its change, as one Mongo
 // document update is atomic, so concurrent claims behave as they would on Mongo.
 
@@ -12,6 +13,9 @@ function valueMatches(actual, expected) {
       if (op === '$lt') return actual != null && actual < v;
       if (op === '$in') return v.includes(actual);
       if (op === '$ne') return actual !== v;
+      if (op === '$nin') return !v.includes(actual);
+      if (op === '$not') return !valueMatches(actual, v);
+      if (op === '$elemMatch') return Array.isArray(actual) && actual.some((el) => valueMatches(el, v));
       throw new Error(`memoryStore: unsupported operator ${op}`);
     });
   }
@@ -88,7 +92,18 @@ function memoryStore(Model) {
       return query(() => docs.find((d) => matches(d, filter)) || null);
     },
     async findOneAndUpdate(filter, update, opts = {}) {
-      const doc = docs.find((d) => matches(d, filter));
+      let pool = docs;
+      if (opts.sort) {
+        const keys = Object.entries(opts.sort);
+        pool = [...docs].sort((a, b) => {
+          for (const [key, dir] of keys) {
+            if (a.get(key) < b.get(key)) return -dir;
+            if (a.get(key) > b.get(key)) return dir;
+          }
+          return 0;
+        });
+      }
+      const doc = pool.find((d) => matches(d, filter));
       if (!doc) return null;
       const before = new Model(doc.toObject());
       applyUpdate(doc, update);
