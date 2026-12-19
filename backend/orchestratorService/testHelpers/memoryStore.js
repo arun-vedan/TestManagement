@@ -6,6 +6,7 @@
 // document update is atomic, so concurrent claims behave as they would on Mongo.
 
 function valueMatches(actual, expected) {
+  if ((expected && expected._bsontype) || (actual && actual._bsontype)) return String(actual) === String(expected);
   if (expected && typeof expected === 'object' && !(expected instanceof Date) && !Array.isArray(expected)) {
     return Object.entries(expected).every(([op, v]) => {
       if (op === '$lt') return actual != null && actual < v;
@@ -15,8 +16,6 @@ function valueMatches(actual, expected) {
     });
   }
   if (actual instanceof Date && expected instanceof Date) return actual.getTime() === expected.getTime();
-  if (expected && expected._bsontype === 'ObjectID') return String(actual) === String(expected);
-  if (actual && actual._bsontype === 'ObjectID') return String(actual) === String(expected);
   return actual === expected;
 }
 

@@ -1,8 +1,7 @@
 const mongoose = require('mongoose');
 
-// A registered runner (AM-05, EX-05). Phase 0 stores the registration only;
-// heartbeats, job offers and the WebSocket arrive with AM-16, which is when
-// status and lastSeenAt start to move.
+// A registered runner (AM-05, EX-05). Every authenticated agent request
+// (middleware/requireRunner.js) sets status online and moves lastSeenAt.
 //
 // The registration token is shown once, at registration, and stored only as
 // a SHA-256 hash. The hash is select:false and stripped from toJSON, so no
