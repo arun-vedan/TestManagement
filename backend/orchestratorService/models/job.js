@@ -24,6 +24,12 @@ const stepSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const namedValueSchema = new mongoose.Schema({ name: { type: String, required: true }, value: { type: String, default: '' } }, { _id: false });
+const elementSchema = new mongoose.Schema(
+  { name: { type: String, required: true }, locators: { type: mongoose.Schema.Types.Mixed, default: [] } },
+  { _id: false }
+);
+
 const evidenceSchema = new mongoose.Schema(
   { kind: { type: String }, name: { type: String }, contentType: { type: String }, bytes: { type: Number } },
   { _id: false }
@@ -37,10 +43,12 @@ const jobSchema = new mongoose.Schema(
     projectId: { type: Number, required: [true, 'Project Id is mandatory'], index: true },
     status: { type: String, enum: STATUSES, default: 'queued' },
     spec: { type: mongoose.Schema.Types.Mixed, required: true },
-    // Element name -> ranked locators, snapshotted when the job was queued.
-    elements: { type: mongoose.Schema.Types.Mixed, default: {} },
-    env: { type: mongoose.Schema.Types.Mixed, default: {} },
-    data: { type: mongoose.Schema.Types.Mixed, default: {} },
+    // Lists, not maps: names such as Login.Email contain dots, which neither
+    // the request sanitizer nor Mongo field names allow.
+    // Ranked locators per element, snapshotted when the job was queued.
+    elements: { type: [elementSchema], default: [] },
+    env: { type: [namedValueSchema], default: [] },
+    data: { type: [namedValueSchema], default: [] },
     browser: { type: String, enum: ['chromium', 'firefox', 'webkit'], default: 'chromium' },
     // Derived on create, never taken from a request body (EX-07).
     requiredCapabilities: { type: [String], default: [] },

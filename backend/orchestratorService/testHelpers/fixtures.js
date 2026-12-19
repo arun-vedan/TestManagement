@@ -12,18 +12,27 @@ const loginSpec = () => ({
   ]
 });
 
-const loginElements = () => ({
-  'Login.Email': [{ strategy: 'label', value: 'Email' }],
-  'Login.Password': [{ strategy: 'label', value: 'Password' }],
-  'Login.SignIn': [{ strategy: 'role', value: 'button', name: 'Sign in' }],
-  'Home.Banner': [{ strategy: 'testId', value: 'banner' }]
-});
+// Lists, not maps: names such as Login.Email contain dots, and the standard
+// security stack (express-mongo-sanitize) deletes every dotted key in a body.
+const loginElements = () => [
+  { name: 'Login.Email', locators: [{ strategy: 'label', value: 'Email' }] },
+  { name: 'Login.Password', locators: [{ strategy: 'label', value: 'Password' }] },
+  { name: 'Login.SignIn', locators: [{ strategy: 'role', value: 'button', name: 'Sign in' }] },
+  { name: 'Home.Banner', locators: [{ strategy: 'testId', value: 'banner' }] }
+];
 
 const loginJob = () => ({
   spec: loginSpec(),
   elements: loginElements(),
+  env: [{ name: 'baseUrl', value: 'http://localhost:4100' }],
+  data: [{ name: 'email', value: 'ann@example.com' }]
+});
+
+// What the agent receives on claim: maps, keyed by name.
+const loginClaim = () => ({
+  elements: Object.fromEntries(loginElements().map((e) => [e.name, e.locators])),
   env: { baseUrl: 'http://localhost:4100' },
   data: { email: 'ann@example.com' }
 });
 
-module.exports = { loginSpec, loginElements, loginJob };
+module.exports = { loginSpec, loginElements, loginJob, loginClaim };

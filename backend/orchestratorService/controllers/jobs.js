@@ -13,8 +13,14 @@ const STRATEGIES = ['role', 'testId', 'label', 'text', 'css', 'xpath'];
 const BROWSERS = ['chromium', 'firefox', 'webkit'];
 const FINISHED = ['passed', 'failed', 'cancelled', 'error'];
 
-const isStringMap = (v) =>
-  v !== null && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((x) => typeof x === 'string');
+const uniqueNames = (list) => new Set(list.map((x) => x.name)).size === list.length;
+const isNamedValues = (v) =>
+  Array.isArray(v) &&
+  v.every((x) => x !== null && typeof x === 'object' && typeof x.name === 'string' && x.name.length > 0 && typeof x.value === 'string') &&
+  uniqueNames(v);
+const isNamedElements = (v) =>
+  Array.isArray(v) && v.every((x) => x !== null && typeof x === 'object' && typeof x.name === 'string' && x.name.length > 0) && uniqueNames(v);
+const toMap = (list, key) => Object.fromEntries(list.map((x) => [x.name, x[key]]));
 
 const isLocator = (l) =>
   l !== null &&
@@ -29,18 +35,19 @@ function checkRunnable({ spec, elements, env, data, browser }) {
   const needs = specRequirements(spec);
   const bad = needs.keywords.findIndex((k) => !WEB_KEYWORDS.includes(k));
   if (bad !== -1) return `Step ${bad + 1} (${needs.keywords[bad]}) cannot run on a web runner yet`;
-  if (elements === null || typeof elements !== 'object' || Array.isArray(elements)) return 'elements must map element names to locators';
+  if (!isNamedElements(elements)) return 'elements must be a list of { name, locators } with no repeated names';
+  const locatorsByName = toMap(elements, 'locators');
   for (const name of needs.elements) {
-    const locators = elements[name];
+    const locators = locatorsByName[name];
     if (locators === undefined) return `Element ${name} has no locators in elements`;
     if (!Array.isArray(locators) || locators.length === 0 || !locators.every(isLocator)) {
       return `Element ${name} needs a list of locators, each with a strategy (${STRATEGIES.join(', ')}) and a value`;
     }
   }
-  if (!isStringMap(env)) return 'env must map names to text values';
-  if (!isStringMap(data)) return 'data must map names to text values';
-  for (const name of needs.env) if (!Object.prototype.hasOwnProperty.call(env, name)) return `No value for env.${name}`;
-  for (const name of needs.data) if (!Object.prototype.hasOwnProperty.call(data, name)) return `No value for data.${name}`;
+  if (!isNamedValues(env)) return 'env must be a list of { name, value } with text values and no repeated names';
+  if (!isNamedValues(data)) return 'data must be a list of { name, value } with text values and no repeated names';
+  for (const name of needs.env) if (!env.some((x) => x.name === name)) return `No value for env.${name}`;
+  for (const name of needs.data) if (!data.some((x) => x.name === name)) return `No value for data.${name}`;
   if (!BROWSERS.includes(browser)) return `browser must be one of ${BROWSERS.join(', ')}`;
   return null;
 }
@@ -59,14 +66,18 @@ function createJobControllers({ Job, nextSequence, auditFn, now = () => new Date
     }
     const job = {
       spec,
-      elements: body.elements === undefined ? {} : body.elements,
-      env: body.env === undefined ? {} : body.env,
-      data: body.data === undefined ? {} : body.data,
+      elements: body.elements === undefined ? [] : body.elements,
+      env: body.env === undefined ? [] : body.env,
+      data: body.data === undefined ? [] : body.data,
       browser: body.browser === undefined ? 'chromium' : body.browser
     };
     const problem = checkRunnable(job);
     if (problem) return next(new ErrorResponse(problem, 400));
 
+    // Keep only the fields the job needs, so nothing else in the body is stored.
+    job.elements = job.elements.map(({ name, locators }) => ({ name, locators: locators.map(({ strategy, value, name: n }) => ({ strategy, value, ...(n !== undefined ? { name: n } : {}) })) }));
+    job.env = job.env.map(({ name, value }) => ({ name, value }));
+    job.data = job.data.map(({ name, value }) => ({ name, value }));
     const id = await nextSequence();
     const sub = actor(req);
     const created = await Job.create({

@@ -9,7 +9,7 @@ const { errorHandler } = require('@srckube/service-core');
 const Job = require('../../models/job');
 const { createJobsRouter } = require('../../routes/jobs');
 const { memoryStore } = require('../../testHelpers/memoryStore');
-const { loginJob } = require('../../testHelpers/fixtures');
+const { loginJob, loginElements } = require('../../testHelpers/fixtures');
 
 function buildApp({ projectId = 7, role = 'admin', store = memoryStore(Job), now } = {}) {
   const order = [];
@@ -142,7 +142,7 @@ describe('POST /api/v1/jobs — queue a job', () => {
   test('400 when an element has no locators', async () => {
     const { app } = buildApp();
     const body = loginJob();
-    delete body.elements['Home.Banner'];
+    body.elements = body.elements.filter((e) => e.name !== 'Home.Banner');
     const resp = await queue(app, body);
     expect(resp.status).toBe(400);
     expect(resp.body.error).toBe('Element Home.Banner has no locators in elements');
@@ -152,7 +152,7 @@ describe('POST /api/v1/jobs — queue a job', () => {
     const { app } = buildApp();
     for (const bad of [[], [{ strategy: 'magic', value: 'x' }], [{ strategy: 'css' }], [{ strategy: 'css', value: 'a', name: 3 }], 'css=a']) {
       const body = loginJob();
-      body.elements['Login.Email'] = bad;
+      body.elements[0].locators = bad;
       const resp = await queue(app, body);
       expect(resp.status).toBe(400);
       expect(resp.body.error).toContain('Login.Email');
@@ -161,25 +161,38 @@ describe('POST /api/v1/jobs — queue a job', () => {
 
   test('400 when env or data lacks a referenced value', async () => {
     const { app } = buildApp();
-    let resp = await queue(app, { ...loginJob(), env: {} });
+    let resp = await queue(app, { ...loginJob(), env: [] });
     expect(resp.status).toBe(400);
     expect(resp.body.error).toBe('No value for env.baseUrl');
-    resp = await queue(app, { ...loginJob(), data: {} });
+    resp = await queue(app, { ...loginJob(), data: [] });
     expect(resp.body.error).toBe('No value for data.email');
   });
 
-  test('400 when env or data is not a map of strings', async () => {
+  test('400 when env or data is not a list of names with text values', async () => {
     const { app } = buildApp();
-    expect((await queue(app, { ...loginJob(), env: { baseUrl: 3 } })).body.error).toBe('env must map names to text values');
-    expect((await queue(app, { ...loginJob(), data: ['x'] })).body.error).toBe('data must map names to text values');
+    const envError = 'env must be a list of { name, value } with text values and no repeated names';
+    for (const env of [{ baseUrl: 'x' }, [{ name: 'baseUrl', value: 3 }], [{ value: 'x' }], ['x'], [{ name: 'baseUrl', value: 'a' }, { name: 'baseUrl', value: 'b' }]]) {
+      expect((await queue(app, { ...loginJob(), env })).body.error).toBe(envError);
+    }
+    expect((await queue(app, { ...loginJob(), data: 'x' })).body.error).toBe('data must be a list of { name, value } with text values and no repeated names');
   });
 
-  test('400 when elements is not a map', async () => {
+  test('stores names that contain dots', async () => {
+    const { app, store } = buildApp();
+    const body = loginJob();
+    body.spec.steps[1].fill.value = '${data.user.email}';
+    body.data = [{ name: 'user.email', value: 'ann@example.com' }];
+    expect((await queue(app, body)).status).toBe(201);
+    expect(store.docs[0].toObject().data).toEqual([{ name: 'user.email', value: 'ann@example.com' }]);
+  });
+
+  test('400 when elements is not a list of named locators', async () => {
     const { app } = buildApp();
-    for (const elements of [null, ['x'], 'x']) {
+    const dup = [...loginElements(), loginElements()[0]];
+    for (const elements of [null, { 'Login.Email': [] }, ['x'], [{ locators: [] }], dup]) {
       const resp = await queue(app, { ...loginJob(), elements });
       expect(resp.status).toBe(400);
-      expect(resp.body.error).toBe('elements must map element names to locators');
+      expect(resp.body.error).toBe('elements must be a list of { name, locators } with no repeated names');
     }
   });
 

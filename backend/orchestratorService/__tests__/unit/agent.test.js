@@ -12,7 +12,7 @@ const Runner = require('../../models/runner');
 const { createRequireRunner } = require('../../middleware/requireRunner');
 const { createAgentRouter } = require('../../routes/agent');
 const { memoryStore } = require('../../testHelpers/memoryStore');
-const { loginJob } = require('../../testHelpers/fixtures');
+const { loginJob, loginClaim } = require('../../testHelpers/fixtures');
 
 const sha256 = (v) => crypto.createHash('sha256').update(v).digest('hex');
 let runnerSeq = 0;
@@ -121,9 +121,9 @@ describe('POST /jobs/claim', () => {
     expect(resp.body.data).toEqual({
       jobId: older.jobId,
       spec: loginJob().spec,
-      elements: loginJob().elements,
-      env: loginJob().env,
-      data: loginJob().data,
+      elements: loginClaim().elements,
+      env: loginClaim().env,
+      data: loginClaim().data,
       browser: 'chromium'
     });
     expect(jobs.docs[0]).toMatchObject({ status: 'running', runnerId: runner.runnerId });

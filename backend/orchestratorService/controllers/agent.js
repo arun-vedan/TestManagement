@@ -7,6 +7,9 @@
 const { ErrorResponse, asyncHandler } = require('@srckube/service-core');
 const { expireStale } = require('../lib/stale');
 
+// Stored as lists (names contain dots); the agent gets maps keyed by name.
+const toMap = (list, key) => Object.fromEntries(list.map((x) => [x.name, x[key]]));
+
 const JOB_ID_RE = /^JOB-[0-9]+$/;
 const FINAL_STATUSES = ['passed', 'failed', 'cancelled', 'error'];
 const MAX_EVIDENCE = 20;
@@ -78,7 +81,10 @@ function createAgentControllers({ Job, pollMs = 250, maxWaitMs = 25000, now = ()
       const job = await tryClaim(req.runner);
       if (job) {
         const { jobId, spec, elements, env, data, browser } = job.toJSON();
-        return res.status(200).json({ success: true, data: { jobId, spec, elements, env, data, browser } });
+        return res.status(200).json({
+          success: true,
+          data: { jobId, spec, elements: toMap(elements, 'locators'), env: toMap(env, 'value'), data: toMap(data, 'value'), browser }
+        });
       }
       const left = deadline - Date.now();
       if (left <= 0 || req.aborted) return res.status(204).end();

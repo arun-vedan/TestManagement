@@ -94,8 +94,8 @@ queued jobs in a row all pass through the real stack (Kong, Keycloak, orchestrat
 | `projectId` | Required, indexed. From the verified scope on create. |
 | `status` | `queued`, `running`, `passed`, `failed`, `cancelled`, `error`. |
 | `spec` | The srckube/v1 spec, validated by `validateSpec` on create (400 with the field errors). |
-| `elements` | `{ "Login.Email": Locator[] }`. Every element the spec names must be present (400 otherwise). Snapshot at queue time, so the run does not change if the object repository changes mid-run. |
-| `env`, `data` | String maps. Every `${env.*}` and `${data.*}` the spec uses must be present (400 otherwise). |
+| `elements` | `[{ name: "Login.Email", locators: Locator[] }]`, a list because the standard security stack deletes dotted keys from request bodies and Mongo refuses them as field names; the agent receives it as a map on claim. Every element the spec names must be present (400 otherwise). Snapshot at queue time, so the run does not change if the object repository changes mid-run. |
+| `env`, `data` | Lists of `{ name, value }` (text), for the same reason; maps on claim. Every `${env.*}` and `${data.*}` the spec uses must be present (400 otherwise). |
 | `browser` | `chromium` (default), `firefox`, `webkit`. |
 | `requiredCapabilities` | Derived on create, never from the body: `engine:playwright`, `browser:<browser>`. |
 | `runnerId` | The runner that claimed it. |
