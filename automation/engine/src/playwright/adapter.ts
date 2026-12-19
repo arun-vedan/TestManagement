@@ -2,8 +2,8 @@
 //
 // Failures come back as sentences a manual tester can act on ("Could not find
 // Login.SignIn within 10 s"), never as Playwright's call logs. Waiting is
-// Playwright's own auto-wait (AD-07); this file adds no sleeps of its own
-// except the short poll between text checks in `expect contains`.
+// Playwright's own auto-wait (AD-07) for actions; `expect` waits in the page
+// for DOM changes instead (see settle), to stay inside the overhead target.
 //
 // Phase 0 acts on an element's FIRST locator only. Trying the others when it
 // fails is locator healing (PB-05), which is Phase 2 and must be reported
@@ -16,10 +16,41 @@ import { Evidence, ResolvedElement, ResolvedStep, SessionConfig, StepError, Step
 import { toPlaywright } from './locators';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
-const TEXT_POLL_MS = 100;
+const CHANGE_CAP_MS = 100;
 const MAX_QUOTED_TEXT = 200;
 
 const launchers = { chromium, firefox, webkit };
+
+// In-page helpers for settle(). One MutationObserver per document counts
+// changes; a new document (after navigation) starts again without one.
+type ChangeWindow = Window & { __srkChanges?: { count: number; waiters: Array<() => void> } };
+
+function changeCounter(): number {
+  const w = window as ChangeWindow;
+  if (!w.__srkChanges) {
+    const state = { count: 0, waiters: [] as Array<() => void> };
+    w.__srkChanges = state;
+    new MutationObserver(() => {
+      state.count += 1;
+      for (const wake of state.waiters.splice(0)) wake();
+    }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+  }
+  return w.__srkChanges.count;
+}
+
+function waitForChange({ seen, capMs }: { seen: number; capMs: number }): Promise<void> {
+  const state = (window as ChangeWindow).__srkChanges;
+  // No counter, or a different one than was read: the document changed under us.
+  if (!state || seen < 0 || state.count !== seen) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, capMs);
+    state.waiters.push(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
 
 class StepFailure extends Error {
   constructor(public readonly error: StepError) {
@@ -29,6 +60,8 @@ class StepFailure extends Error {
 
 const isTimeout = (err: unknown) => err instanceof errors.TimeoutError;
 const isStrictViolation = (err: unknown) => err instanceof Error && err.message.includes('strict mode violation');
+// The page navigated while a check or wait ran in it; a closed browser is not this.
+const isNavigating = (err: unknown) => err instanceof Error && /Execution context was destroyed|because of a navigation/i.test(err.message);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function truncate(text: string): string {
@@ -157,34 +190,27 @@ export class PlaywrightEngine implements WebEngine {
 
   private async expectVisible(element: ResolvedElement): Promise<void> {
     const loc = this.locate(element);
-    try {
-      await loc.waitFor({ state: 'visible', timeout: this.timeoutMs });
-    } catch (err) {
-      if (isStrictViolation(err)) throw await this.strictFailure(element, loc);
-      if (!isTimeout(err)) throw err;
-      const count = await loc.count().catch(() => 0);
-      if (count === 0) throw new StepFailure({ kind: 'element-not-found', message: `Could not find ${element.name} within ${this.seconds()}` });
-      throw new StepFailure({ kind: 'assertion', message: `Expected ${element.name} to be visible, but it stayed hidden for ${this.seconds()}` });
-    }
+    let count = 0;
+    const done = await this.settle(async () => {
+      count = await loc.count();
+      if (count > 1) throw this.ambiguous(element, count);
+      return count === 1 && (await loc.isVisible());
+    });
+    if (done) return;
+    if (count === 0) throw new StepFailure({ kind: 'element-not-found', message: `Could not find ${element.name} within ${this.seconds()}` });
+    throw new StepFailure({ kind: 'assertion', message: `Expected ${element.name} to be visible, but it stayed hidden for ${this.seconds()}` });
   }
 
   private async expectContains(element: ResolvedElement, expected: string): Promise<void> {
     const loc = this.locate(element);
-    const deadline = Date.now() + this.timeoutMs;
     let last: string | undefined;
-    for (;;) {
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) break;
-      try {
-        last = await loc.innerText({ timeout: remaining });
-        if (last.includes(expected)) return;
-      } catch (err) {
-        if (isStrictViolation(err)) throw await this.strictFailure(element, loc);
-        if (!isTimeout(err)) throw err;
-        break;
-      }
-      await sleep(Math.min(TEXT_POLL_MS, Math.max(0, deadline - Date.now())));
-    }
+    const done = await this.settle(async () => {
+      const texts = await loc.allInnerTexts();
+      if (texts.length > 1) throw this.ambiguous(element, texts.length);
+      last = texts[0];
+      return last !== undefined && last.includes(expected);
+    });
+    if (done) return;
     if (last === undefined) {
       throw new StepFailure({ kind: 'element-not-found', message: `Could not find ${element.name} within ${this.seconds()}` });
     }
@@ -192,5 +218,41 @@ export class PlaywrightEngine implements WebEngine {
       kind: 'assertion',
       message: `Expected ${element.name} to contain "${expected}" but it showed "${truncate(last)}"`
     });
+  }
+
+  /**
+   * Re-check `ready` whenever the page changes, until it holds or the step
+   * times out. Checks never wait; between checks the page itself waits for
+   * the next DOM mutation, so a change is noticed within a round trip
+   * instead of on Playwright's retry backoff (up to 500 ms), which broke the
+   * 50 ms per-step overhead target. The cap re-checks changes no mutation
+   * reports, such as a stylesheet that shows an element.
+   */
+  private async settle(ready: () => Promise<boolean>): Promise<boolean> {
+    const page = this.page as Page;
+    const deadline = Date.now() + this.timeoutMs;
+    for (;;) {
+      // Read the page's change counter BEFORE checking, so a change that lands
+      // during the check makes the wait below return at once instead of being missed.
+      const seen = await page.evaluate(changeCounter).catch((err) => {
+        if (!isNavigating(err)) throw err;
+        return -1;
+      });
+      try {
+        if (await ready()) return true;
+      } catch (err) {
+        if (err instanceof StepFailure) throw err;
+        if (!isNavigating(err)) throw err;
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return false;
+      await page
+        .evaluate(waitForChange, { seen, capMs: Math.min(CHANGE_CAP_MS, remaining) })
+        // A navigation destroys the page's context mid-wait: check again on the new page.
+        .catch((err) => {
+          if (!isNavigating(err)) throw err;
+          return sleep(10);
+        });
+    }
   }
 }
