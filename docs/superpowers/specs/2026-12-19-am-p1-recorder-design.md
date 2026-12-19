@@ -80,7 +80,7 @@ Each event passes the element itself (as a handle, through `exposeBinding(..., {
 
 The accessible name comes from aria-labelledby, aria-label, `label[for]`, a wrapping label, `alt`, `title`, then text content. It is trimmed and capped at 80 characters.
 
-The toolbar is fixed at the top right in a closed shadow root, so the application's CSS can't reach it. It ignores its own events. It shows "● Recording TC-n · 7 steps", or "Paused", and the latest "not recorded yet" note. Assert mode highlights the element under the pointer, and the click that picks an element is swallowed (`preventDefault` + `stopPropagation`). The script is re-injected on every navigation by `addInitScript`. The toolbar state (paused, step count) lives in the agent and is pushed back on each page load.
+The toolbar is fixed at the top right in an open shadow root with `:host { all: initial }`, so the application's CSS can't reach it. It is open, not closed, because Playwright, and so the tests, can't reach into a closed root. It ignores its own events. It shows "● Recording TC-n · 7 steps", or "Paused", and the latest "not recorded yet" note. Assert mode highlights the element under the pointer, and the click that picks an element is swallowed (`preventDefault` + `stopPropagation`). The script is re-injected on every navigation by `addInitScript`. The toolbar state (paused, step count) lives in the agent and is pushed back on each page load.
 
 ### Locators and elements (agent side)
 
@@ -128,7 +128,7 @@ Old specs stay valid, because nothing is renamed or removed.
 - **Device flow.** The agent calls `POST {keycloak}/realms/srckube/protocol/openid-connect/auth/device` with `client_id=mern-app`, which is public with device grant enabled in `keycloak-themes/realm/srckube-realm.json`. It opens `verification_uri_complete` in the recorder's own browser as the first tab, so the tester signs in there. It polls the token endpoint at the `interval` given, and refreshes the access token before it expires. The tester's own identity makes each save audited and checked by `authorize('write')`.
 - **Configuration.** `--server <kong url>` (as for the agent), `--keycloak <url>` (default: `SRCKUBE_KEYCLOAK_URL`) and `--project <id>`, which is sent as `X-Project-Id`.
 - **No interactive sign-in.** `SRCKUBE_ACCESS_TOKEN` skips the device flow. CI and the e2e use it, with a service token.
-- **At start.** `GET /api/v1/automation/tests/TC-n` gives `baseVersion` (404 → 0), and loads existing elements. A test case that doesn't exist fails before the browser opens. The save would 404 anyway.
+- **At start.** `GET /api/v1/automation/tests/TC-n` gives `baseVersion` (404 → 0), and loads existing elements. A 404 there only means there's no automated test yet. A test case that doesn't exist is reported when the version save returns 404, and the local file keeps the recording.
 - **On Stop** (the toolbar, closing the browser, or Ctrl+C):
   1. Write `<output-dir>/TC-n.recording.json` first.
   2. POST each new element. On 409 for a name clash, take the next free suffix and retry once.
