@@ -18,6 +18,9 @@ export function installRecorder(): void {
   // verify locators. The event itself goes by value, so a page that navigates
   // away straight after the action never loses it.
   const registry: Record<number, Element> = (w.__srckubeEls = {});
+  // Element numbers restart in every document: the agent looks an element up
+  // only in the document (and frame) that sent the event.
+  const docId = (w.__srckubeDoc = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
   let seq = 0;
   const send = (el: Element | null, event: Record<string, unknown>) => {
     if (el) {
@@ -25,6 +28,7 @@ export function installRecorder(): void {
       registry[seq] = el;
       delete registry[seq - 100];
       event.ref = seq;
+      event.doc = docId;
       event.url = location.href;
       event.unique = uniqueness(el, event.desc as Record<string, string | undefined>);
     }
@@ -33,16 +37,36 @@ export function installRecorder(): void {
 
   // ---- describing an element -------------------------------------------
   const norm = (s: string | null | undefined) => (s || '').replace(/\s+/g, ' ').trim();
+  // The text a person reads, as Playwright counts it: text nodes of visible
+  // descendants, without CSS text-transform (which innerText would apply).
+  function visibleText(el: Element): string {
+    let out = '';
+    for (const node of Array.from(el.childNodes)) {
+      if (node.nodeType === 3) out += node.textContent;
+      else if (node.nodeType === 1) {
+        const child = node as Element;
+        if (child.getAttribute('aria-hidden') === 'true' || ['SCRIPT', 'STYLE', 'TEMPLATE'].includes(child.tagName)) continue;
+        const style = getComputedStyle(child);
+        if (style.display === 'none' || style.visibility === 'hidden') continue;
+        out += ` ${visibleText(child)} `;
+      }
+    }
+    return norm(out);
+  }
   const cap = (s: string) => (s.length > 80 ? s.slice(0, 80) : s);
   const TEXT_TYPES = ['text', 'email', 'search', 'tel', 'url', 'number', 'password', ''];
 
   const isTextField = (el: Element) =>
     el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && TEXT_TYPES.includes(((el as HTMLInputElement).getAttribute('type') || '').toLowerCase()));
 
+  // Once a password field, always a secret: a show-password toggle turns the
+  // field into type=text, and what is typed after that is still the password.
+  const everSensitive = new WeakSet<Element>();
   const isSensitive = (el: Element) => {
     const input = el as HTMLInputElement;
     const ac = (input.getAttribute('autocomplete') || '').toLowerCase();
-    return (el.tagName === 'INPUT' && input.type === 'password') || ac === 'current-password' || ac === 'new-password';
+    if ((el.tagName === 'INPUT' && input.type === 'password') || ac === 'current-password' || ac === 'new-password') everSensitive.add(el);
+    return everSensitive.has(el);
   };
 
   function implicitRole(el: Element): string | undefined {
@@ -98,7 +122,7 @@ export function installRecorder(): void {
       return ph ? cap(ph) : undefined;
     }
     if (tag === 'img') return cap(norm(el.getAttribute('alt'))) || undefined;
-    const text = norm((el as HTMLElement).innerText || el.textContent);
+    const text = visibleText(el);
     if (text) return cap(text);
     const title = norm(el.getAttribute('title'));
     return title ? cap(title) : undefined;
@@ -148,7 +172,7 @@ export function installRecorder(): void {
   function describe(el: Element): Record<string, unknown> {
     const tag = el.tagName.toLowerCase();
     const isField = ['input', 'select', 'textarea'].includes(tag);
-    const text = isField ? '' : norm((el as HTMLElement).innerText || el.textContent);
+    const text = isField ? '' : visibleText(el);
     return {
       tag,
       type: el.getAttribute('type') || undefined,
@@ -181,12 +205,12 @@ export function installRecorder(): void {
       const r = document.evaluate(path, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
       return r.snapshotLength === 1 && r.snapshotItem(0) === el;
     };
-    const ownText = (x: Element) => norm((x as HTMLElement).innerText || x.textContent);
+    const ownText = (x: Element) => visibleText(x);
     return {
-      role: !!(d.role && d.name) && only(all.filter((x) => implicitRole(x) === d.role && accessibleName(x) === d.name)),
+      role: !!(d.role && d.name) && only(all.filter((x) => implicitRole(x) === d.role).filter((x) => accessibleName(x) === d.name)),
       testId: !!d.testId && byCss(`[data-testid="${CSS_ESCAPE(d.testId)}"]`),
       label: !!d.label && only(all.filter((x) => ['INPUT', 'SELECT', 'TEXTAREA'].includes(x.tagName) && labelText(x) === d.label)),
-      text: !!d.text && only(all.filter((x) => ownText(x) === d.text && !Array.from(x.children).some((c) => ownText(c) === d.text))),
+      text: !!d.text && only(all.filter((x) => (x.textContent || '').includes(d.text as string)).filter((x) => ownText(x) === d.text && !Array.from(x.children).some((c) => ownText(c) === d.text))),
       id: !!d.id && byCss(`#${CSS_ESCAPE(d.id)}`),
       cssPath: byCss(d.cssPath || ''),
       xpath: byXpath(d.xpath || '')
@@ -352,9 +376,13 @@ export function installRecorder(): void {
     highlight(e.target as Element);
   }, true);
 
+  // Enter on a form field or a button makes the browser fire a click of its
+  // own (implicit submission, activation): the recorded press already is it.
+  let lastEnterAt = -1;
   window.addEventListener('click', (e) => {
     if (fromToolbar(e)) return;
     const target = e.target as Element;
+    if (mode === 'record' && (e as MouseEvent).detail === 0 && performance.now() - lastEnterAt < 100) return;
     if (mode === 'pick') {
       block(e);
       picked = target;
@@ -386,9 +414,25 @@ export function installRecorder(): void {
     send(el, { kind: 'click', desc: describe(el) });
   }, true);
 
+  const UNSUPPORTED_INPUTS: Record<string, string> = {
+    date: 'date field', time: 'date field', 'datetime-local': 'date field', month: 'date field', week: 'date field',
+    color: 'colour picker', range: 'slider'
+  };
+  const noted = new WeakSet<Element>();
+  const noteOnce = (el: Element, what: string) => {
+    if (noted.has(el)) return;
+    noted.add(el);
+    unsupported(what);
+  };
+
   document.addEventListener('input', (e) => {
     const el = e.target as Element;
-    if (fromToolbar(e) || !isTextField(el)) return;
+    if (fromToolbar(e) || inFrame || mode !== 'record') return;
+    const type = ((el as HTMLInputElement).getAttribute?.('type') || '').toLowerCase();
+    if (el.tagName === 'INPUT' && UNSUPPORTED_INPUTS[type]) return noteOnce(el, UNSUPPORTED_INPUTS[type]);
+    if ((el as HTMLElement).isContentEditable) return noteOnce((el as HTMLElement).closest('[contenteditable]') || el, 'rich-text editor');
+    if (!isTextField(el)) return;
+    isSensitive(el);
     if (dirty && dirty !== el) flush();
     dirty = el;
     if (timer) clearTimeout(timer);
@@ -416,6 +460,10 @@ export function installRecorder(): void {
     if (isTextField(el) && dirty === el) flush();
   }, true);
 
+  document.addEventListener('focusin', (e) => {
+    if (isTextField(e.target as Element)) isSensitive(e.target as Element);
+  }, true);
+
   document.addEventListener('keydown', (e) => {
     const el = e.target as Element;
     if (fromToolbar(e) || mode !== 'record' || inFrame) return;
@@ -428,6 +476,7 @@ export function installRecorder(): void {
     }
     flush();
     if (el === document.body || el === document.documentElement) return;
+    if (key === 'Enter') lastEnterAt = performance.now();
     send(el, { kind: 'press', desc: describe(el), key });
   }, true);
 

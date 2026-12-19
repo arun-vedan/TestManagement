@@ -43,7 +43,12 @@ export async function matchExisting(page: Page, target: ElementHandle, existing:
         found = null;
       }
       if (!found) continue;
-      if (await same(page, found, target)) return element;
+      try {
+        if (await same(page, found, target)) return element;
+      } catch {
+        // The touched element's page has gone: nothing on this page is it.
+        return undefined;
+      }
       break;
     }
   }

@@ -1,7 +1,7 @@
 // One recording: a headed (or, in tests, headless) Chromium, the in-page
 // recorder, and the agent side that names elements, verifies locators and
 // builds steps (RC-01 – RC-04).
-import { chromium, Browser, BrowserContext, ElementHandle, Page } from 'playwright-core';
+import { chromium, Browser, BrowserContext, ElementHandle, Frame, Page } from 'playwright-core';
 import type { Locator, ResolvedElement } from '@srckube/automation-engine';
 import { installRecorder } from './page/recorder';
 import { candidates } from './candidates';
@@ -29,11 +29,14 @@ export interface SessionOptions {
   existing: ResolvedElement[];
   headless: boolean;
   log: (line: string) => void;
+  /** Test seam: waits this long before handling each event, as a busy agent would. */
+  eventDelayMs?: number;
 }
 
 interface PageEvent {
   kind: string;
   ref?: number;
+  doc?: string;
   url?: string;
   unique?: Uniqueness;
   desc?: ElementDescription;
@@ -59,6 +62,7 @@ export class RecordingSession {
   private readonly created: NewElement[] = [];
   private readonly fragile: string[] = [];
   private paused = false;
+  private readonly sensitive = new Set<string>();
   private stopped = false;
   private queue: Promise<void> = Promise.resolve();
   private lastEventAt = 0;
@@ -72,13 +76,19 @@ export class RecordingSession {
   }
 
   async start(): Promise<Page> {
-    this.browser = await chromium.launch({ headless: this.opts.headless });
+    // Ctrl+C belongs to the recorder, which saves before it exits; Playwright's
+    // own handler would close the browser and exit 130 first.
+    this.browser = await chromium.launch({ headless: this.opts.headless, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
     this.browser.on('disconnected', () => this.end());
-    this.context = await this.browser.newContext({ viewport: null });
+    // A page's own CSP must not block the toolbar's styles or markup.
+    this.context = await this.browser.newContext({ viewport: null, bypassCSP: true });
 
-    await this.context.exposeBinding('__srckubeRecord', (_source, event: PageEvent) => {
+    await this.context.exposeBinding('__srckubeRecord', (source, event: PageEvent) => {
+      if (this.stopped || source.page !== this.page) return;
+      // A frame only ever reports what it cannot record.
+      if (source.frame !== this.page.mainFrame() && event.kind !== 'unsupported') return;
       this.lastEventAt = Date.now();
-      return this.enqueue(() => this.onEvent(event));
+      return this.enqueue(() => this.onEvent(event, source.frame));
     });
     await this.context.addInitScript(installRecorder);
 
@@ -129,10 +139,11 @@ export class RecordingSession {
     return this.recording;
   }
 
+  /** No new events; what is already queued is still recorded, then done resolves. */
   private end(): void {
     if (this.stopped) return;
     this.stopped = true;
-    this.finish();
+    void this.queue.finally(() => this.finish());
   }
 
   private enqueue(work: () => Promise<void>): Promise<void> {
@@ -154,7 +165,6 @@ export class RecordingSession {
   }
 
   private act(action: Action): void {
-    if (this.stopped) return;
     const line = this.recording.add(action);
     if (line) this.opts.log(line);
     void this.pushToolbar();
@@ -165,8 +175,8 @@ export class RecordingSession {
     await this.page?.evaluate((s) => (window as any).__srckubeToolbar?.(s), state).catch(() => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
   }
 
-  private async onEvent(event: PageEvent): Promise<void> {
-    if (this.stopped) return;
+  private async onEvent(event: PageEvent, frame: Frame): Promise<void> {
+    if (this.opts.eventDelayMs) await new Promise((r) => setTimeout(r, this.opts.eventDelayMs));
     switch (event.kind) {
       case 'stop':
         this.end();
@@ -197,14 +207,18 @@ export class RecordingSession {
       }
     }
     if (event.ref === undefined || !event.desc) return;
-    const element = await this.nameFor(event.ref, event.url ?? this.page!.url(), event.desc, event.unique ?? {});
+    const element = await this.nameFor(frame, event.ref, event.doc ?? '', event.url ?? this.page!.url(), event.desc, event.unique ?? {});
+    if (event.kind === 'fill' && event.sensitive) this.sensitive.add(element);
     switch (event.kind) {
       case 'click':
         this.act({ kind: 'click', element });
         return;
-      case 'fill':
-        this.act({ kind: 'fill', element, value: event.sensitive ? undefined : event.value ?? '', sensitive: !!event.sensitive });
+      case 'fill': {
+        // Once a secret, always a secret, whatever the field looks like now.
+        const sensitive = !!event.sensitive || this.sensitive.has(element);
+        this.act({ kind: 'fill', element, value: sensitive ? undefined : event.value ?? '', sensitive });
         return;
+      }
       case 'select':
         this.act({ kind: 'select', element, option: event.option ?? '' });
         return;
@@ -227,9 +241,12 @@ export class RecordingSession {
   }
 
   /** The touched element, while the page that holds it is still there. */
-  private async touched(ref: number): Promise<ElementHandle | null> {
+  private async touched(frame: Frame, ref: number, doc: string): Promise<ElementHandle | null> {
     try {
-      const handle = await this.page!.evaluateHandle((n) => (window as any).__srckubeEls?.[n] ?? null, ref); // eslint-disable-line @typescript-eslint/no-explicit-any
+      const handle = await frame.evaluateHandle(
+        ([n, d]) => ((window as any).__srckubeDoc === d ? (window as any).__srckubeEls?.[n] ?? null : null), // eslint-disable-line @typescript-eslint/no-explicit-any
+        [ref, doc] as const
+      );
       return handle.asElement() as ElementHandle | null;
     } catch {
       return null;
@@ -242,10 +259,10 @@ export class RecordingSession {
    * page has already gone (its xpath, unique when the event happened, no
    * longer resolves), the page's own checks from that moment are used.
    */
-  private async nameFor(ref: number, pageUrl: string, desc: ElementDescription, unique: Uniqueness): Promise<string> {
+  private async nameFor(frame: Frame, ref: number, doc: string, pageUrl: string, desc: ElementDescription, unique: Uniqueness): Promise<string> {
     const page = this.page!;
     const cands = candidates(desc);
-    const el = await this.touched(ref);
+    const el = await this.touched(frame, ref, doc);
     let locators: Locator[] = [];
     if (el) {
       const match = await matchExisting(page, el, this.known);

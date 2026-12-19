@@ -54,11 +54,13 @@ export class Recording {
         return this.push({ fill: { element: action.element, value } });
       }
       case 'select':
+        if (!action.option.trim()) return this.add({ kind: 'unsupported', what: 'an option with no label' });
         return this.push({ select: { element: action.element, option: action.option } });
       case 'press':
         return this.push({ press: { element: action.element, key: action.key } });
       case 'assert':
-        return this.push({ expect: action.visible ? { element: action.element, visible: true } : { element: action.element, contains: action.contains ?? '' } });
+        // A cleared text checks that the element is there instead of failing the save.
+        return this.push({ expect: action.visible || !(action.contains ?? '').trim() ? { element: action.element, visible: true } : { element: action.element, contains: action.contains } });
       case 'data':
       case 'secret':
         return this.reference(action);

@@ -77,6 +77,19 @@ describe('Recording (RC-02, RC-04)', () => {
     ]);
   });
 
+  test('an Assert whose text was cleared checks visibility instead (review: empty values fail the save)', () => {
+    const r = rec();
+    r.add({ kind: 'assert', element: 'Home.Banner', contains: '  ' });
+    expect(r.spec('TC-3', 'web-shop').steps).toEqual([{ expect: { element: 'Home.Banner', visible: true } }]);
+  });
+
+  test('an option with no label is a note, not a step the save would refuse', () => {
+    const r = rec();
+    r.add({ kind: 'select', element: 'Login.Plan', option: '' });
+    expect(r.stepCount).toBe(0);
+    expect(r.notes).toEqual(['not recorded yet: an option with no label']);
+  });
+
   test('rename rewrites every step that uses the element', () => {
     const r = rec();
     r.add({ kind: 'fill', element: 'Login.Email', value: 'x', sensitive: false });

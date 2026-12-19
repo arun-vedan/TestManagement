@@ -68,10 +68,26 @@ function dupesPage(): string {
 <button type="button" onclick="st('removed 2')">Remove</button>
 <div class="tile" onclick="st('div clicked')" style="width:40px;height:40px;background:#ccc"></div>
 <input type="file" id="attachment" aria-label="Attachment">
+<input type="date" aria-label="When">
+<div contenteditable="true" aria-label="Notes" style="min-height:20px;border:1px solid #999"></div>
 <p id="status"></p>
 <script>function st(t) { document.getElementById('status').textContent = t; }</script>`
   );
 }
+
+// More awkward pages for the recorder's review fixes.
+const extraPages: Record<string, () => string> = {
+  // A show-password toggle turns the field into a text field mid-typing.
+  '/pw': () => page('Pw', `<label for="pw">Password</label> <input id="pw" type="password">
+<button type="button" id="show" onclick="var f=document.getElementById('pw'); f.type = f.type === 'password' ? 'text' : 'password'">Show</button>`),
+  // A button in the main page and a field inside an iframe.
+  '/frame': () => page('Frame', `<button type="button">Main button</button>
+<iframe srcdoc="<label for='inner'>Inner</label> <input id='inner'>"></iframe>`),
+  // An uppercase-styled submit button that navigates away.
+  '/upper': () => page('Upper', `<form action="/dupes" method="get"><button style="text-transform:uppercase">Go on</button></form>`),
+  // A link to another page whose element numbers restart.
+  '/nav': () => page('Nav', `<a href="/dupes">Go to dupes</a>`)
+};
 
 function readBody(req: http.IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -127,6 +143,10 @@ export function startLoginApp(opts: { email: string; password: string }): Promis
         return html(200, homePage(user, 50 + Math.floor(Math.random() * 351), cookie(req, 'remember') || '1 day'));
       }
       if (url.pathname === '/dupes' && req.method === 'GET') return html(200, dupesPage());
+      if (url.pathname === '/csp' && req.method === 'GET') {
+        return html(200, dupesPage(), { 'content-security-policy': "style-src 'self'; script-src 'self' 'unsafe-inline'; require-trusted-types-for 'script'" });
+      }
+      if (extraPages[url.pathname] && req.method === 'GET') return html(200, extraPages[url.pathname]());
       return html(404, page('Not found', '<h1>Not found</h1>'));
     } catch {
       return html(500, page('Error', '<h1>Error</h1>'));
