@@ -15,7 +15,9 @@
     "prestart": "npm --prefix ../engine run build",
     "start": "ts-node --transpile-only src/cli.ts",
     "pree2e": "npm --prefix ../engine run build",
-    "e2e": "ts-node --transpile-only e2e/queue-replay.ts"
+    "e2e": "ts-node --transpile-only e2e/queue-replay.ts",
+    "pree2e:record": "npm --prefix ../engine run build",
+    "e2e:record": "ts-node --transpile-only e2e/record-replay.ts"
   },
   "dependencies": {
     "@srckube/automation-engine": "file:../engine",
