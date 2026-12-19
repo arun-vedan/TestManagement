@@ -10,6 +10,12 @@
 //   7. Deregisters the runner. Exits 1 unless every job passed (and the
 //      cancelled one ended cancelled with partial steps).
 //
+// With --stored (AD-11), the login test is stored first instead of being sent
+// whole: a test case in testRepoService, the four elements in objectRepo and
+// the spec as version 1 in automationService. Jobs are then queued by
+// testCaseId, and each must record automationVersion 1. Everything it
+// created is removed at the end.
+//
 // Needs TEST_KEYCLOAK_CLIENT_SECRET (as the live suites do) and the stack on
 // TEST_BASE_URL (default http://localhost:8000). The login password is a
 // secret: it reaches the agent only as SRCKUBE_SECRET_LOGINPASSWORD.
@@ -32,8 +38,9 @@ const PROJECT = '1';
 const args = process.argv.slice(2);
 const runs = Number(args[args.indexOf('--runs') + 1]) || 20;
 const cancelOne = args.includes('--cancel-one');
+const stored = args.includes('--stored');
 
-const spec = {
+let spec = {
   spec: 'srckube/v1',
   testCase: 'TC-1',
   application: 'login-fixture',
@@ -73,15 +80,34 @@ async function main(): Promise<number> {
   const app = await startLoginApp({ email: 'ann@example.com', password });
   const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'srckube-e2e-'));
   let failures = 0;
+  const cleanups: Array<() => Promise<unknown>> = [];
 
   try {
+    let testCaseId: string | undefined;
+    if (stored) {
+      const tc = await api.post('/api/v1/testrepo', { TestCaseSummary: 'e2e stored login test', TestCaseDescription: 'Created and removed by queue-replay --stored' });
+      if (tc.status !== 201) throw new Error(`Creating the test case answered ${tc.status}: ${JSON.stringify(tc.data)}`);
+      testCaseId = tc.data.data.TestCaseId as string;
+      const tcMongoId = tc.data.data._id;
+      cleanups.push(() => api.delete(`/api/v1/testrepo/${tcMongoId}`));
+      const application = `login-fixture-${Date.now()}`;
+      for (const e of elements) {
+        const [page, name] = e.name.split('.');
+        const resp = await api.post('/api/v1/objectrepo/elements', { application, page, name, locators: e.locators });
+        if (resp.status !== 201) throw new Error(`Creating ${e.name} answered ${resp.status}: ${JSON.stringify(resp.data)}`);
+        const elementId = resp.data.data.elementId;
+        cleanups.push(() => api.delete(`/api/v1/objectrepo/elements/${elementId}`));
+      }
+      spec = { ...spec, testCase: testCaseId, application };
+      const saved = await api.post(`/api/v1/automation/tests/${testCaseId}/versions`, { spec, baseVersion: 0 });
+      if (saved.status !== 201) throw new Error(`Saving the test answered ${saved.status}: ${JSON.stringify(saved.data)}`);
+      if (saved.data.warnings.length > 0) throw new Error(`Saving the test warned: ${saved.data.warnings.join('; ')}`);
+      console.log(`Stored ${testCaseId} version ${saved.data.data.version} (${application}, ${elements.length} elements)`);
+    }
+
     const queue = async () => {
-      const resp = await api.post('/api/v1/jobs', {
-        spec,
-        elements,
-        env: [{ name: 'baseUrl', value: app.url }],
-        data: [{ name: 'email', value: 'ann@example.com' }]
-      });
+      const values = { env: [{ name: 'baseUrl', value: app.url }], data: [{ name: 'email', value: 'ann@example.com' }] };
+      const resp = await api.post('/api/v1/jobs', stored ? { testCaseId, ...values } : { spec, elements, ...values });
       if (resp.status !== 201) throw new Error(`Queueing answered ${resp.status}: ${JSON.stringify(resp.data)}`);
       return resp.data.data.jobId as string;
     };
@@ -139,12 +165,17 @@ async function main(): Promise<number> {
       const marks = j.steps.map((s: any) => `${s.status === 'passed' ? '✓' : '✗'}${s.durationMs}`).join(' ');
       console.log(`job ${String(i + 1).padStart(2)}/${runs}  ${jobId.padEnd(8)} ${j.status.padEnd(7)} ${String(ms).padStart(5)} ms  ${j.runnerId}  [${marks}]`);
       if (j.status !== 'passed' || j.steps.length !== 5) failures += 1;
+      if (stored && (j.testCaseId !== testCaseId || j.automationVersion !== 1)) {
+        console.log(`  ✗ ${jobId} records ${j.testCaseId} v${j.automationVersion}, not ${testCaseId} v1`);
+        failures += 1;
+      }
       if (JSON.stringify(j).includes(password)) {
         console.log(`  ✗ ${jobId} contains the secret`);
         failures += 1;
       }
     }
     const sorted = [...durations].sort((a, b) => a - b);
+    if (stored) console.log(`every job ran ${testCaseId} automation version 1`);
     console.log(`${runs - failures}/${runs} passed · median ${sorted[Math.floor(sorted.length / 2)]} ms · min ${sorted[0]} ms · max ${sorted[sorted.length - 1]} ms (claim to complete, server clock)`);
 
     if (cancelledId) {
@@ -158,6 +189,7 @@ async function main(): Promise<number> {
       failures += 1;
     }
   } finally {
+    for (const undo of cleanups.reverse()) await undo();
     await app.close();
     await api.delete(`/api/v1/runners/${runner.runnerId}`);
     fs.rmSync(outputDir, { recursive: true, force: true });
