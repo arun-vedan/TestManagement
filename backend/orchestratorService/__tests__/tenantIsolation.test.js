@@ -2,6 +2,7 @@ const axios = require('axios');
 const { getServiceToken } = require('../../shared/test-utils/getServiceToken');
 const { PROJECT_ID_HEADER } = require('@srckube/service-core');
 const { trackProject, trackOrganization, purgeTrackedFixtures } = require('../../shared/test-utils/fixtureCleanup');
+const { loginJob } = require('../testHelpers/fixtures');
 
 // Multi-tenancy isolation for the orchestrator's runner registry (AM-05,
 // GV-04, NFR Multi-tenancy). Same two-axis design as the sibling suites:
@@ -97,6 +98,56 @@ describe('orchestratorService tenant isolation (AM-05)', () => {
     it("DELETE, scoped to B, deregisters B's runner", async () => {
       expect((await client.delete('/api/v1/runners/' + runnerInB, withScope(projectBId))).status).toBe(200);
       expect((await client.get('/api/v1/runners/' + runnerInB, withScope(projectBId))).status).toBe(404);
+    });
+  });
+
+  describe('1b. Jobs and the agent protocol (EX-05)', () => {
+    let runnerB;
+    let tokenB;
+    let jobInA;
+
+    beforeAll(async () => {
+      const reg = await postWithCacheRetry(
+        client,
+        '/api/v1/runners',
+        { name: 'agent of B', kind: 'local', capabilities: ['engine:playwright', 'browser:chromium'] },
+        withScope(projectBId)
+      );
+      expect(reg.status).toBe(201);
+      runnerB = reg.data.data.runnerId;
+      tokenB = reg.data.registrationToken;
+      const queued = await client.post('/api/v1/jobs', loginJob(), withScope(projectAId));
+      expect(queued.status).toBe(201);
+      jobInA = queued.data.data.jobId;
+    }, 30000);
+
+    afterAll(async () => {
+      await client.post(`/api/v1/jobs/${jobInA}/cancel`, {}, withScope(projectAId));
+      await client.delete('/api/v1/runners/' + runnerB, withScope(projectBId));
+    });
+
+    const asB = () => ({ headers: { 'X-Runner-Token': tokenB } });
+
+    it("B's runner cannot claim A's queued job", async () => {
+      expect((await client.post('/api/v1/agent/jobs/claim', { waitMs: 0 }, asB())).status).toBe(204);
+      expect((await client.get('/api/v1/jobs/' + jobInA, withScope(projectAId))).data.data.status).toBe('queued');
+    });
+
+    it("B's runner cannot report on or complete A's job", async () => {
+      const step = { index: 0, keyword: 'open', summary: 'x', status: 'passed', durationMs: 1 };
+      expect((await client.post(`/api/v1/agent/jobs/${jobInA}/steps`, step, asB())).status).toBe(409);
+      expect((await client.post(`/api/v1/agent/jobs/${jobInA}/complete`, { status: 'passed' }, asB())).status).toBe(409);
+    });
+
+    it("a runner token ignores X-Project-Id: claiming 'as A' still only sees B", async () => {
+      const resp = await client.post('/api/v1/agent/jobs/claim', { waitMs: 0 }, { headers: { 'X-Runner-Token': tokenB, [PROJECT_ID_HEADER]: String(projectAId) } });
+      expect(resp.status).toBe(204);
+    });
+
+    it("A's job is invisible scoped to B", async () => {
+      expect((await client.get('/api/v1/jobs/' + jobInA, withScope(projectBId))).status).toBe(404);
+      const list = await client.get('/api/v1/jobs', withScope(projectBId));
+      expect(list.data.data.some((j) => j.jobId === jobInA)).toBe(false);
     });
   });
 

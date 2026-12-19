@@ -186,6 +186,7 @@ jobs:
       - name: orchestrator — unit tests
         run: |
           npm ci --no-audit --no-fund --prefix backend/shared/service-core
+          npm ci --no-audit --no-fund --prefix backend/shared/automation-spec
           cd backend/orchestratorService
           npm ci --no-audit --no-fund
           npm run test:unit

@@ -1832,6 +1832,53 @@ services:
       config:
         claims_to_verify:
         - exp
+  # EX-05 -- the job queue, for people: strict jwt like every Keycloak route.
+  - https_redirect_status_code: 426
+    name: orchestratorJobsRoute
+    path_handling: v0
+    paths:
+    - /api/v1/jobs
+    preserve_host: false
+    protocols:
+    - http
+    - https
+    regex_priority: 0
+    request_buffering: true
+    response_buffering: true
+    strip_path: false
+    plugins:
+    - name: jwt
+      enabled: true
+      config:
+        claims_to_verify:
+        - exp
+  # EX-05 -- the agent protocol, for runners. WP-033's pattern: jwt with
+  # `anonymous: apikeys-anonymous`, so a request with no Keycloak JWT is
+  # waved through and the SERVICE authenticates it. The orchestrator's
+  # requireRunner checks the runner token (X-Runner-Token, never
+  # Authorization) against its database on every request, with no cache, and
+  # scopes every query to that runner's own project. Long-polls last up to
+  # 25 s, inside this service's 60 s read_timeout.
+  - https_redirect_status_code: 426
+    name: orchestratorAgentRoute
+    path_handling: v0
+    paths:
+    - /api/v1/agent
+    preserve_host: false
+    protocols:
+    - http
+    - https
+    regex_priority: 0
+    request_buffering: true
+    response_buffering: true
+    strip_path: false
+    plugins:
+    - name: jwt
+      enabled: true
+      config:
+        claims_to_verify:
+        - exp
+        anonymous: apikeys-anonymous
   write_timeout: 60000
 - connect_timeout: 60000
   enabled: true

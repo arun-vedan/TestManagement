@@ -1,20 +1,38 @@
 # orchestratorService
 
-The automation orchestrator (AM-05). In Phase 0 it holds the runner registry and nothing else: no job queue, no runner WebSocket, no schedules and no secrets. Those come with AM-16.
+The automation orchestrator (AM-05, EX-05). It holds the runner registry, the job queue people use, and the protocol the local agent (`automation/agent`) uses to pull and run jobs. Schedules, environments and stored secrets come later. It is not deployed to production yet (owner decision, 2026-12-19).
+
+## For people (Keycloak): `keycloak.protect()` → `requireProjectScope()` → `authorize()`
 
 | Route (through Kong) | Action | Does |
 |---|---|---|
 | `POST /api/v1/runners` | write | Registers a runner `{ name, kind: local \| self-hosted, capabilities: [...] }`. Returns `registrationToken` once; only its SHA-256 hash is stored. |
 | `GET /api/v1/runners` | read | Lists the project's runners. |
 | `GET /api/v1/runners/:runnerId` | read | One runner, such as `RNR-3`; 404 outside the project. |
-| `DELETE /api/v1/runners/:runnerId` | delete | Deregisters the runner, which revokes its token. |
+| `DELETE /api/v1/runners/:runnerId` | delete | Deregisters the runner, which revokes its token at once. |
+| `POST /api/v1/jobs` | write | Queues a job: `{ spec, elements: [{ name, locators }], env: [{ name, value }], data: [{ name, value }], browser }`. The spec is validated (400 with field errors), and every element, env and data value it references must be present. `${secret.*}` needs no value: secrets stay on the runner. |
+| `GET /api/v1/jobs` | read | The project's jobs, newest first; `?status=queued`. |
+| `GET /api/v1/jobs/:jobId` | read | One job with its step results. |
+| `POST /api/v1/jobs/:jobId/cancel` | write | A queued job is cancelled now; a running one stops after its current step; a finished one is 409. |
 
-- Every route runs `keycloak.protect()`, then `requireProjectScope()`, then `authorize()`.
-- Every collection carries `projectId`.
-- Registering and deleting are audited.
-- Registration should require a "manage runners" permission. Until AM-06 defines it, registration uses `write` and deletion uses `delete`.
+`elements`, `env` and `data` are lists, not maps, because names such as `Login.Email` contain dots: the standard security stack deletes dotted keys from request bodies, and Mongo refuses them as field names.
 
-The database is `srckube-orchestrator`, and the collection is `runners`.
+## For runners: `X-Runner-Token`
+
+Kong passes `/api/v1/agent` through with the jwt plugin's `anonymous` consumer (the WP-033 pattern). `requireRunner` then checks the token against the database on every request, with no cache. Every query is scoped to the runner's own project.
+
+| Route | Does |
+|---|---|
+| `POST /api/v1/agent/heartbeat` | Returns `{ runnerId, projectId, capabilities }`; marks the runner online. |
+| `POST /api/v1/agent/jobs/claim` | `{ waitMs ≤ 25000 }`. Long-poll: the oldest queued job whose `requiredCapabilities` the runner has, or 204. |
+| `POST /api/v1/agent/jobs/:jobId/steps` | One step result; the reply says `{ cancel }`. 409 unless the job is running on this runner. |
+| `POST /api/v1/agent/jobs/:jobId/complete` | `{ status, error?, evidence? }`. A job a user cancelled ends `cancelled` unless the agent reports `error`. |
+
+A running job with no report for 5 minutes becomes `error` ("The runner stopped reporting").
+
+Registering, deleting, queueing and cancelling are audited. They should require the "manage runners" and "run automation" permissions; until AM-06 defines them, they use `write` and `delete`.
+
+The database is `srckube-orchestrator`; the collections are `runners` and `jobs`.
 
 ```sh
 npm run test:unit   # no stack needed; this is what CI runs
