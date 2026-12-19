@@ -148,6 +148,44 @@ describe('automationService tenant isolation (WP-117, release-blocking)', () => 
     });
   });
 
+  describe('1b. Automated tests (AD-01): a project-A caller cannot read or save onto project-B tests', () => {
+    let caseInB;
+    let caseMongoIdInB;
+    const spec = (testCase) => ({ spec: 'srckube/v1', testCase, application: 'iso-app', steps: [{ open: { url: 'https://example.com' } }] });
+
+    beforeAll(async () => {
+      const tc = await postWithCacheRetry(client, '/api/v1/testrepo', { TestCaseSummary: 'AD-01 isolation case of B', TestCaseDescription: 'x' }, withScope(projectBId));
+      expect(tc.status).toBe(201);
+      caseInB = tc.data.data.TestCaseId;
+      caseMongoIdInB = tc.data.data._id;
+      const saved = await postWithCacheRetry(client, `/api/v1/automation/tests/${caseInB}/versions`, { spec: spec(caseInB), baseVersion: 0 }, withScope(projectBId));
+      expect(saved.status).toBe(201);
+    }, 30000);
+
+    afterAll(async () => {
+      await client.delete('/api/v1/testrepo/' + caseMongoIdInB, withScope(projectBId));
+    });
+
+    it("A cannot read B's automated test or its versions", async () => {
+      expect((await client.get(`/api/v1/automation/tests/${caseInB}`, withScope(projectAId))).status).toBe(404);
+      expect((await client.get(`/api/v1/automation/tests/${caseInB}/versions/1`, withScope(projectAId))).status).toBe(404);
+      expect((await client.get(`/api/v1/automation/tests/${caseInB}/versions`, withScope(projectAId))).data.data).toEqual([]);
+      const list = await client.get('/api/v1/automation/tests', withScope(projectAId));
+      expect(list.data.data.some((t) => t.testCaseId === caseInB)).toBe(false);
+    });
+
+    it("A cannot save onto B's test case: testRepoService does not find it in A", async () => {
+      const resp = await client.post(`/api/v1/automation/tests/${caseInB}/versions`, { spec: spec(caseInB), baseVersion: 0 }, withScope(projectAId));
+      expect(resp.status).toBe(404);
+      expect(resp.data.error).toBe(`No test case ${caseInB} in this project`);
+    });
+
+    it("B still has exactly its own version", async () => {
+      const resp = await client.get(`/api/v1/automation/tests/${caseInB}/versions`, withScope(projectBId));
+      expect(resp.data.data.map((v) => v.version)).toEqual([1]);
+    });
+  });
+
   describe('2. Membership-level authorization (identity is NOT a member of B)', () => {
     beforeAll(async () => {
       const resp = await userServiceClient.delete(

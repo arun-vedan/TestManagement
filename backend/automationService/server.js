@@ -13,7 +13,10 @@ const {
   correlationId,
   createHealthzHandler,
   pingMongoConnection,
-  createMetricsMiddleware
+  createMetricsMiddleware,
+  requireProjectScope,
+  authorize,
+  audit
 } = require('@srckube/service-core');
 const connectDB = require('./config/db');
 const session = require('express-session');
@@ -29,6 +32,9 @@ connectDB();
 
 
 const automation = require('./routes/automation')
+const TestVersion = require('./models/testVersion')
+const { createTestsRouter } = require('./routes/tests')
+const { createClients } = require('./lib/clients')
 
 const app = express();
 
@@ -82,6 +88,16 @@ applyStandardSecurity(app);
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Mount routers
+// AD-01, AD-11 — automated tests saved per test case, mounted ahead of the
+// legacy Gherkin router so /tests never reaches its /:id routes.
+app.use('/api/v1/automation/tests', createTestsRouter({
+  protect: () => keycloak.protect(),
+  scope: requireProjectScope,
+  authorizeFn: authorize,
+  TestVersion,
+  clients: createClients(),
+  auditFn: audit
+}))
 app.use('/api/v1/automation',automation)
 
 

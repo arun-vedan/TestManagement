@@ -38,7 +38,7 @@ function applyUpdate(doc, update) {
   }
 }
 
-function query(run) {
+function query(run, { single = false } = {}) {
   let sortSpec = null;
   let limitN = null;
   const q = {
@@ -70,6 +70,7 @@ function query(run) {
             });
           }
           if (limitN != null) out = out.slice(0, limitN);
+          if (single) out = out[0] || null;
         }
         return Promise.resolve(out).then(resolve, reject);
       } catch (err) {
@@ -112,7 +113,7 @@ function memoryStore(Model, { unique = [] } = {}) {
       return query(() => docs.filter((d) => matches(d, filter)));
     },
     findOne(filter = {}) {
-      return query(() => docs.find((d) => matches(d, filter)) || null);
+      return query(() => docs.filter((d) => matches(d, filter)), { single: true });
     },
     async findOneAndUpdate(filter, update, opts = {}) {
       let pool = docs;

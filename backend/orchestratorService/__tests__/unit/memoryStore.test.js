@@ -36,3 +36,12 @@ test('deleteOne and countDocuments', async () => {
   expect(await store.deleteOne({ key: 'a' })).toEqual({ deletedCount: 1 });
   expect(await store.countDocuments({ projectId: 1 })).toBe(1);
 });
+
+test('findOne honours sort, as Mongo does: the latest version first', async () => {
+  const store = memoryStore(Thing);
+  await store.create({ projectId: 1, key: 'TC-1', version: 1 });
+  await store.create({ projectId: 1, key: 'TC-1', version: 3 });
+  await store.create({ projectId: 1, key: 'TC-1', version: 2 });
+  expect((await store.findOne({ key: 'TC-1' }).sort({ version: -1 })).version).toBe(3);
+  expect(await store.findOne({ key: 'nope' }).sort({ version: -1 })).toBeNull();
+});
