@@ -1,0 +1,76 @@
+const mongoose = require('mongoose');
+
+// A queued test run (EX-05). A user queues it with a validated spec and a
+// snapshot of what it needs (elements, env, one data row); a runner in the
+// same project claims it, reports each step, and completes it.
+//
+// A job carries ${secret.*} references, never secret values (GV-02): the
+// agent resolves them on its own machine.
+
+const STATUSES = ['queued', 'running', 'passed', 'failed', 'cancelled', 'error'];
+const FINISHED = ['passed', 'failed', 'cancelled', 'error'];
+
+const errorSchema = new mongoose.Schema({ kind: { type: String }, message: { type: String } }, { _id: false });
+
+const stepSchema = new mongoose.Schema(
+  {
+    index: { type: Number, required: true },
+    keyword: { type: String, required: true },
+    summary: { type: String, maxlength: 500 },
+    status: { type: String, enum: ['passed', 'failed'], required: true },
+    durationMs: { type: Number },
+    error: { type: errorSchema, default: undefined }
+  },
+  { _id: false }
+);
+
+const evidenceSchema = new mongoose.Schema(
+  { kind: { type: String }, name: { type: String }, contentType: { type: String }, bytes: { type: Number } },
+  { _id: false }
+);
+
+const jobSchema = new mongoose.Schema(
+  {
+    id: { type: Number },
+    jobId: { type: String, index: true },
+    // Tenant scope, required on every collection (NFR Multi-tenancy, GV-04).
+    projectId: { type: Number, required: [true, 'Project Id is mandatory'], index: true },
+    status: { type: String, enum: STATUSES, default: 'queued' },
+    spec: { type: mongoose.Schema.Types.Mixed, required: true },
+    // Element name -> ranked locators, snapshotted when the job was queued.
+    elements: { type: mongoose.Schema.Types.Mixed, default: {} },
+    env: { type: mongoose.Schema.Types.Mixed, default: {} },
+    data: { type: mongoose.Schema.Types.Mixed, default: {} },
+    browser: { type: String, enum: ['chromium', 'firefox', 'webkit'], default: 'chromium' },
+    // Derived on create, never taken from a request body (EX-07).
+    requiredCapabilities: { type: [String], default: [] },
+    runnerId: { type: String, default: null },
+    steps: { type: [stepSchema], default: [] },
+    error: { type: errorSchema, default: undefined },
+    evidence: { type: [evidenceSchema], default: [] },
+    cancelRequested: { type: Boolean, default: false },
+    queuedAt: { type: Date },
+    startedAt: { type: Date, default: null },
+    finishedAt: { type: Date, default: null },
+    // Last sign of life from the runner; drives the stale-job rule.
+    lastReportAt: { type: Date, default: null },
+    createdBy: { type: String },
+    updatedBy: { type: String }
+  },
+  {
+    timestamps: true,
+    toJSON: {
+      transform(doc, ret) {
+        delete ret.__v;
+        return ret;
+      }
+    }
+  }
+);
+
+jobSchema.index({ projectId: 1, jobId: 1 }, { unique: true });
+jobSchema.index({ projectId: 1, status: 1, queuedAt: 1 });
+
+module.exports = mongoose.model('Job', jobSchema);
+module.exports.STATUSES = STATUSES;
+module.exports.FINISHED = FINISHED;

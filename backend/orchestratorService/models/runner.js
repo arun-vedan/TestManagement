@@ -55,6 +55,8 @@ const runnerSchema = new mongoose.Schema(
 );
 
 runnerSchema.index({ projectId: 1, runnerId: 1 }, { unique: true });
+// The agent authenticates by token on every request (EX-05): keep that lookup indexed.
+runnerSchema.index({ tokenHash: 1 });
 
 module.exports = mongoose.model('Runner', runnerSchema);
 module.exports.CAPABILITY_RE = CAPABILITY_RE;
