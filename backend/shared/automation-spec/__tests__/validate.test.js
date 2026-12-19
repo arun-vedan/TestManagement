@@ -1,0 +1,130 @@
+const { validateSpec, findReferences, SPEC_VERSION, STEP_KEYWORDS } = require('..');
+const example = require('./fixtures/plan-example.json');
+
+const withSteps = (steps) => ({ spec: SPEC_VERSION, testCase: 'TC-1', application: 'app', steps });
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+describe('validateSpec — step spec v1 (AM-02)', () => {
+  test('accepts the plan example', () => {
+    expect(validateSpec(example)).toEqual({ valid: true, errors: [] });
+  });
+
+  test('exports the version and the six v1 keywords', () => {
+    expect(SPEC_VERSION).toBe('srckube/v1');
+    expect(STEP_KEYWORDS).toEqual(['open', 'click', 'fill', 'expect', 'api.request', 'expect.value']);
+  });
+
+  test('rejects missing spec header', () => {
+    const spec = clone(example);
+    delete spec.spec;
+    const { valid, errors } = validateSpec(spec);
+    expect(valid).toBe(false);
+    expect(errors).toEqual([expect.objectContaining({ path: 'spec' })]);
+  });
+
+  test('rejects a wrong spec version', () => {
+    const { errors } = validateSpec({ ...clone(example), spec: 'srckube/v2' });
+    expect(errors).toEqual([expect.objectContaining({ path: 'spec' })]);
+    expect(errors[0].message).toContain('srckube/v1');
+  });
+
+  test('rejects a test case id srckube did not mint', () => {
+    const { errors } = validateSpec({ ...clone(example), testCase: 'login-test' });
+    expect(errors).toEqual([expect.objectContaining({ path: 'testCase' })]);
+  });
+
+  test('rejects extra top-level field engine (WE-01: the spec never names an engine)', () => {
+    const { errors } = validateSpec({ ...clone(example), engine: 'playwright' });
+    expect(errors).toEqual([expect.objectContaining({ path: 'engine' })]);
+  });
+
+  test('rejects an empty step list', () => {
+    const { errors } = validateSpec(withSteps([]));
+    expect(errors).toEqual([expect.objectContaining({ path: 'steps' })]);
+  });
+
+  test('unknown keyword gives exactly one error naming it', () => {
+    const { errors } = validateSpec(withSteps([{ clik: { element: 'Login.SignIn' } }]));
+    expect(errors).toHaveLength(1);
+    expect(errors[0].path).toBe('steps[0]');
+    expect(errors[0].message).toContain('clik');
+  });
+
+  test('a step with two keywords is one error', () => {
+    const { errors } = validateSpec(withSteps([{ click: { element: 'A.B' }, open: { url: 'http://x' } }]));
+    expect(errors).toHaveLength(1);
+    expect(errors[0].path).toBe('steps[0]');
+  });
+
+  test('rejects raw selector as element (AD-03)', () => {
+    const { errors } = validateSpec(withSteps([{ fill: { element: '#email', value: 'x' } }]));
+    expect(errors).toEqual([expect.objectContaining({ path: 'steps[0].fill.element' })]);
+  });
+
+  test('reports a missing required field at its own path', () => {
+    const { errors } = validateSpec(withSteps([{ fill: { element: 'Login.Email' } }]));
+    expect(errors).toEqual([expect.objectContaining({ path: 'steps[0].fill.value' })]);
+  });
+
+  test('reports an unknown parameter at its own path', () => {
+    const { errors } = validateSpec(withSteps([{ click: { element: 'A.B', force: true } }]));
+    expect(errors).toEqual([expect.objectContaining({ path: 'steps[0].click.force' })]);
+  });
+
+  test('expect needs exactly one of visible/contains', () => {
+    const both = validateSpec(withSteps([{ expect: { element: 'A.B', visible: true, contains: 'x' } }]));
+    expect(both.errors).toHaveLength(1);
+    expect(both.errors[0].path).toBe('steps[0].expect');
+    expect(both.errors[0].message).toMatch(/visible.*contains/);
+    const neither = validateSpec(withSteps([{ expect: { element: 'A.B' } }]));
+    expect(neither.errors).toHaveLength(1);
+    expect(neither.errors[0].path).toBe('steps[0].expect');
+  });
+
+  test('expect.value needs exactly one comparison', () => {
+    const { errors } = validateSpec(withSteps([{ 'expect.value': { of: '${vars.n}', equals: 1, lessThan: 2 } }]));
+    expect(errors).toHaveLength(1);
+    expect(errors[0].path).toBe("steps[0]['expect.value']");
+  });
+
+  test('api.request save must be JSONPath', () => {
+    const { errors } = validateSpec(withSteps([{ 'api.request': { method: 'GET', url: 'http://x', save: { n: 'total' } } }]));
+    expect(errors).toEqual([expect.objectContaining({ path: "steps[0]['api.request'].save.n" })]);
+  });
+
+  test('bad reference namespace is a field-level error', () => {
+    const { errors } = validateSpec(withSteps([{ open: { url: '${envs.baseUrl}/login' } }]));
+    expect(errors).toHaveLength(1);
+    expect(errors[0].path).toBe('steps[0].open.url');
+    expect(errors[0].message).toContain('envs');
+  });
+
+  test('unclosed reference is a field-level error', () => {
+    const { errors } = validateSpec(withSteps([{ open: { url: '${env.baseUrl/login' } }]));
+    expect(errors).toHaveLength(1);
+    expect(errors[0].path).toBe('steps[0].open.url');
+    expect(errors[0].message).toContain('unclosed');
+  });
+
+  test('literal $${ is allowed and is not a reference', () => {
+    expect(validateSpec(withSteps([{ fill: { element: 'A.B', value: 'cost $${notARef}' } }])).valid).toBe(true);
+  });
+
+  test('rejects a non-object', () => {
+    expect(validateSpec(null).valid).toBe(false);
+    expect(validateSpec('spec').valid).toBe(false);
+  });
+});
+
+describe('findReferences', () => {
+  test('lists every reference with namespace and name', () => {
+    expect(findReferences('${env.baseUrl}/x?u=${data.user.name}')).toEqual([
+      { namespace: 'env', name: 'baseUrl', raw: '${env.baseUrl}' },
+      { namespace: 'data', name: 'user.name', raw: '${data.user.name}' }
+    ]);
+  });
+
+  test('skips the literal escape', () => {
+    expect(findReferences('$${env.x}')).toEqual([]);
+  });
+});
