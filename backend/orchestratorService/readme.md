@@ -11,6 +11,7 @@ The automation orchestrator (AM-05, EX-05). It holds the runner registry, the jo
 | `GET /api/v1/runners/:runnerId` | read | One runner, such as `RNR-3`; 404 outside the project. |
 | `DELETE /api/v1/runners/:runnerId` | delete | Deregisters the runner, which revokes its token at once. |
 | `POST /api/v1/jobs` | write | Queues a job: `{ spec, elements: [{ name, locators }], env: [{ name, value }], data: [{ name, value }], browser }`. The spec is validated (400 with field errors), and every element, env and data value it references must be present. `${secret.*}` needs no value: secrets stay on the runner. |
+| `POST /api/v1/jobs` (stored) | write | Queues a stored test: `{ testCaseId, version?, env, data, browser }`. The spec (latest version unless `version` is given) comes from automationService and the current locators from objectRepo, asked with the caller's token; the job is a snapshot and records `testCaseId` and `automationVersion`. 404 when the case has no automated test; 400 when an element is missing from the object repository; 502 when either service cannot be reached. |
 | `GET /api/v1/jobs` | read | The project's jobs, newest first; `?status=queued`. |
 | `GET /api/v1/jobs/:jobId` | read | One job with its step results. |
 | `POST /api/v1/jobs/:jobId/cancel` | write | A queued job is cancelled now; a running one stops after its current step; a finished one is 409. |
@@ -32,7 +33,7 @@ A running job with no report for 5 minutes becomes `error` ("The runner stopped 
 
 Registering, deleting, queueing and cancelling are audited. They should require the "manage runners" and "run automation" permissions; until AM-06 defines them, they use `write` and `delete`.
 
-The database is `srckube-orchestrator`; the collections are `runners` and `jobs`.
+The database is `srckube-orchestrator`; the collections are `runners` and `jobs`. Queueing a stored test needs the `automationService` and `objectRepoService` env vars.
 
 ```sh
 npm run test:unit   # no stack needed; this is what CI runs

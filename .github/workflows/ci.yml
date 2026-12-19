@@ -149,7 +149,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   automation:
-    name: automation — spec, engine, agent, orchestrator
+    name: automation — spec, engine, agent, orchestrator, stored tests
     runs-on: ubuntu-latest
     # AM-02, AM-03 and AM-05. None of this is reached by the jobs above: the
     # syntax and require checks see only backend/**/*.js (so not the
@@ -197,4 +197,18 @@ jobs:
           npm ci --no-audit --no-fund --prefix backend/shared/automation-spec
           cd backend/orchestratorService
           npm ci --no-audit --no-fund
+          npm run test:unit
+
+      # No lockfiles in these two services (their .gitignore drops them, as their
+      # Dockerfiles run npm install), so install rather than ci.
+      - name: object repository — unit tests
+        run: |
+          cd backend/objectRepo
+          npm install --no-audit --no-fund
+          npm run test:unit
+
+      - name: automated tests (automationService) — unit tests
+        run: |
+          cd backend/automationService
+          npm install --no-audit --no-fund
           npm run test:unit

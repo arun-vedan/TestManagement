@@ -277,6 +277,8 @@ services:
       - mongodb
     environment:
       MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/srckube-objectrepo?authSource=admin
+      # Element create, update and delete are audited (OR-01, GV-03).
+      AUDIT_MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/srckube-comments?authSource=admin
       # WP-117/118 — requireProjectScope() resolves membership against userService.
       # Without this every scoped request fails CLOSED with 503 (the WP-111 lesson).
       userService: userservice:3000
@@ -502,6 +504,12 @@ services:
       - mongodb
     environment:
       MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/srckube-automation?authSource=admin
+      # Automated tests (AD-01, AD-12): a save checks the test case in testRepoService
+      # and the elements in objectRepo, with the caller's own token. Saves and
+      # element changes are audited (GV-03).
+      testRepoService: testreposervice:3000
+      objectRepoService: objectrepo:3000
+      AUDIT_MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/srckube-comments?authSource=admin
       # WP-117/118 — requireProjectScope() resolves membership against userService.
       # Without this every scoped request fails CLOSED with 503 (the WP-111 lesson).
       userService: userservice:3000
@@ -969,6 +977,10 @@ services:
       MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/srckube-orchestrator?authSource=admin
       # Runner registration and deregistration are audited (GV-03); audit() writes
       # to srckube-comments, like every other auditing service.
+      # Queueing a stored test reads it from automationService and its locators
+      # from objectRepo, with the caller's own token (AD-11).
+      automationService: automationservice:3000
+      objectRepoService: objectrepo:3000
       AUDIT_MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/srckube-comments?authSource=admin
       # WP-117/118 — requireProjectScope() resolves membership against userService.
       # Without this every scoped request fails CLOSED with 503 (the WP-111 lesson).

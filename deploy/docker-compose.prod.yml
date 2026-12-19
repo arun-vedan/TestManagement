@@ -219,6 +219,7 @@ services:
     - mongodb
     environment:
       MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/srckube-objectrepo?authSource=admin
+      AUDIT_MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/srckube-comments?authSource=admin
       userService: userservice:3000
       PROJECT_SCOPE_CACHE_TTL_MS: ${PROJECT_SCOPE_CACHE_TTL_MS}
       KeyCloak_URI: ${KEYCLOAK_PUBLIC_URL}
@@ -368,6 +369,9 @@ services:
     - mongodb
     environment:
       MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/srckube-automation?authSource=admin
+      testRepoService: testreposervice:3000
+      objectRepoService: objectrepo:3000
+      AUDIT_MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/srckube-comments?authSource=admin
       userService: userservice:3000
       PROJECT_SCOPE_CACHE_TTL_MS: ${PROJECT_SCOPE_CACHE_TTL_MS}
       KeyCloak_URI: ${KEYCLOAK_PUBLIC_URL}
