@@ -1,0 +1,11 @@
+spec: srckube/v1
+testCase: TC-12
+application: web-shop
+steps:
+  - open: { url: "${env.baseUrl}/login" }
+  - fill: { element: Login.Email, value: "${data.email}" }
+  - fill: { element: Login.Password, value: "${secret.shopPassword}" }
+  - click: { element: Login.SignIn }
+  - expect: { element: Home.Banner, contains: "Welcome" }
+  - api.request: { method: GET, url: "${env.apiUrl}/orders", auth: shopUser, save: { count: "$.total" } }
+  - expect.value: { of: "${vars.count}", greaterThan: 0 }

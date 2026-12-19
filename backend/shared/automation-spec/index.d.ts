@@ -62,3 +62,8 @@ export interface Reference {
 
 export declare function validateSpec(spec: unknown): { valid: boolean; errors: ValidationError[] };
 export declare function findReferences(value: string): Reference[];
+
+/** Parse YAML text. `spec` is null unless the document is valid; YAML errors carry path 'yaml'. */
+export declare function parseSpecYaml(text: string): { spec: AutomationSpec | null; errors: ValidationError[] };
+/** Canonical YAML: one step per line in flow style. */
+export declare function stringifySpecYaml(spec: AutomationSpec): string;
