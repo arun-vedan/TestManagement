@@ -11,6 +11,7 @@
     "test:unit": "jest --runInBand __tests__/unit"
   },
   "dependencies": {
+    "@srckube/automation-spec": "file:../shared/automation-spec",
     "@srckube/service-core": "file:../shared/service-core",
     "colors": "^1.4.0",
     "cookie-parser": "^1.4.4",
