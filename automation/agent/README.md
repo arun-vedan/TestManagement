@@ -29,6 +29,36 @@ The local agent (EX-05). It runs queued srckube tests on your own machine: it as
 
 Ctrl-C stops the agent at the next step boundary; a job cut short is reported as an error ("The agent was stopped"). A step can take up to its 10 s timeout, so give the agent at least that long to stop (for example `docker stop -t 15`); if it is killed first, the job becomes an error after 5 minutes without reports. Exit codes: 0 stopped, 2 token rejected (runner deregistered), 64 bad options.
 
+## Recording a test (RC-01 – RC-04)
+
+```bash
+srckube-agent record TC-12 --app web-shop --url https://shop.example.com \
+  --server https://api.vedan.io --keycloak https://auth.vedan.io
+```
+
+1. **Sign in.** A browser window opens to sign you in (Keycloak device sign-in). It closes once you're signed in. With `SRCKUBE_ACCESS_TOKEN` set, this step is skipped.
+2. **Record.** A second window opens on `--url`. Use the application as usual. Each step prints in the terminal as it is captured:
+   - clicks;
+   - typing (one step per field, with the final value);
+   - choosing an option in a list;
+   - Enter or Escape in a field;
+   - typing an address into the address bar.
+3. **Use the toolbar** at the top right:
+   - **Assert**: click an element, then choose *Is visible*, or *Contains* with text you can edit.
+   - **Pause / Resume.**
+   - **Data**: the last typed value becomes `${data.<column>}`. The typed value is kept only as a sample.
+   - **Secret**: the last typed value becomes `${secret.<name>}`.
+   - **Stop.**
+
+   Password fields become secrets by themselves. Their values never leave the page.
+4. **Stop, close the window, or press Ctrl+C.** The recording is written to `~/.srckube/agent/recordings/TC-12.recording.json`, with no secrets. Then it is saved:
+   - new elements go to the object repository;
+   - the steps become a new version of TC-12's automated test.
+
+   An element that is already in the object repository is reused. A new element keeps only locators that were checked on the page, best first: role and name, test id, label, text, css, xpath. If someone saved TC-12 while you recorded, nothing is overwritten. The command exits 2 and points to the file.
+
+Not recorded yet, and listed in the toolbar and the summary when they happen: file uploads, new tabs and windows, actions inside frames, and dialogs. `--no-save` only writes the file.
+
 ## Develop
 
 ```sh

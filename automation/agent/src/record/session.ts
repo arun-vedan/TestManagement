@@ -29,8 +29,6 @@ export interface SessionOptions {
   existing: ResolvedElement[];
   headless: boolean;
   log: (line: string) => void;
-  /** Opened in a tab of the recording browser before recording starts (device sign-in). */
-  signInUrl?: string;
 }
 
 interface PageEvent {
@@ -77,7 +75,6 @@ export class RecordingSession {
     this.browser = await chromium.launch({ headless: this.opts.headless });
     this.browser.on('disconnected', () => this.end());
     this.context = await this.browser.newContext({ viewport: null });
-    if (this.opts.signInUrl) await (await this.context.newPage()).goto(this.opts.signInUrl);
 
     await this.context.exposeBinding('__srckubeRecord', (_source, event: PageEvent) => {
       this.lastEventAt = Date.now();
