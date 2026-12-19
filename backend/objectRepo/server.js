@@ -13,7 +13,11 @@ const {
   correlationId,
   createHealthzHandler,
   pingMongoConnection,
-  createMetricsMiddleware
+  createMetricsMiddleware,
+  requireProjectScope,
+  authorize,
+  audit,
+  getNextSequence
 } = require('@srckube/service-core');
 const connectDB = require('./config/db');
 const session = require('express-session');
@@ -29,6 +33,8 @@ connectDB();
 
 
 const automation = require('./routes/objectrepo')
+const Element = require('./models/element')
+const { createElementsRouter } = require('./routes/elements')
 
 const app = express();
 
@@ -82,6 +88,16 @@ applyStandardSecurity(app);
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Mount routers
+// OR-01..03 — elements, mounted ahead of the legacy router so /elements never
+// reaches its /:id routes.
+app.use('/api/v1/objectrepo/elements', createElementsRouter({
+  protect: () => keycloak.protect(),
+  scope: requireProjectScope,
+  authorizeFn: authorize,
+  Element,
+  nextSequence: () => getNextSequence(Element.db, 'element'),
+  auditFn: audit
+}))
 app.use('/api/v1/objectrepo',automation)
 
 

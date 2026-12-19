@@ -140,6 +140,44 @@ describe('objectRepo tenant isolation (WP-118, release-blocking)', () => {
     });
   });
 
+  describe('1b. Elements (OR-01): a project-A caller cannot see or touch project-B elements', () => {
+    let elementInB;
+    const elementBody = { application: 'iso-app-' + runId, page: 'Login', name: 'Secret', locators: [{ strategy: 'css', value: '#secret' }] };
+
+    beforeAll(async () => {
+      const resp = await postWithCacheRetry(client, '/api/v1/objectrepo/elements', elementBody, withScope(projectBId));
+      expect(resp.status).toBe(201);
+      elementInB = resp.data.data.elementId;
+    }, 30000);
+
+    afterAll(async () => {
+      await client.delete('/api/v1/objectrepo/elements/' + elementInB, withScope(projectBId));
+    });
+
+    it("A's list and resolve do not see B's element", async () => {
+      const list = await client.get('/api/v1/objectrepo/elements?application=' + elementBody.application, withScope(projectAId));
+      expect(list.status).toBe(200);
+      expect(list.data.data).toEqual([]);
+      const resolved = await client.post('/api/v1/objectrepo/elements/resolve', { application: elementBody.application, names: ['Login.Secret'] }, withScope(projectAId));
+      expect(resolved.data.data).toEqual({ elements: [], missing: ['Login.Secret'] });
+    });
+
+    it("A cannot read, change or delete B's element", async () => {
+      expect((await client.get('/api/v1/objectrepo/elements/' + elementInB, withScope(projectAId))).status).toBe(404);
+      expect((await client.put('/api/v1/objectrepo/elements/' + elementInB, { locators: [{ strategy: 'css', value: '#mine' }] }, withScope(projectAId))).status).toBe(404);
+      expect((await client.delete('/api/v1/objectrepo/elements/' + elementInB, withScope(projectAId))).status).toBe(404);
+      const verify = await client.get('/api/v1/objectrepo/elements/' + elementInB, withScope(projectBId));
+      expect(verify.data.data.locators).toEqual([{ strategy: 'css', value: '#secret' }]);
+    });
+
+    it('A can create the same application, page and name: names are per project', async () => {
+      const resp = await postWithCacheRetry(client, '/api/v1/objectrepo/elements', elementBody, withScope(projectAId));
+      expect(resp.status).toBe(201);
+      expect(resp.data.data.projectId).toBe(projectAId);
+      await client.delete('/api/v1/objectrepo/elements/' + resp.data.data.elementId, withScope(projectAId));
+    });
+  });
+
   describe('2. Membership-level authorization (identity is NOT a member of B)', () => {
     beforeAll(async () => {
       const resp = await userServiceClient.delete(
