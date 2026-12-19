@@ -11,7 +11,7 @@ const Job = require('../../models/job');
 const Runner = require('../../models/runner');
 const { createRequireRunner } = require('../../middleware/requireRunner');
 const { createAgentRouter } = require('../../routes/agent');
-const { memoryStore } = require('../../testHelpers/memoryStore');
+const { memoryStore } = require('../../../shared/test-utils/memoryStore');
 const { loginJob, loginClaim } = require('../../testHelpers/fixtures');
 
 const sha256 = (v) => crypto.createHash('sha256').update(v).digest('hex');

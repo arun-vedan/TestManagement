@@ -5,6 +5,10 @@
 // plain fields (as $set), $push and a sort option; updateMany.
 // Each write is synchronous between its check and its change, as one Mongo
 // document update is atomic, so concurrent claims behave as they would on Mongo.
+// Unique indexes are declared to the store, memoryStore(Model, { unique: [[...fields]] }),
+// and a colliding create rejects with code 11000, as Mongo does.
+// A scalar compared with an array field matches when the array contains it.
+// Shared by orchestratorService, automationService and objectRepo unit tests.
 
 function valueMatches(actual, expected) {
   if ((expected && expected._bsontype) || (actual && actual._bsontype)) return String(actual) === String(expected);
@@ -19,6 +23,7 @@ function valueMatches(actual, expected) {
       throw new Error(`memoryStore: unsupported operator ${op}`);
     });
   }
+  if (Array.isArray(actual) && !Array.isArray(expected)) return actual.some((el) => valueMatches(el, expected));
   if (actual instanceof Date && expected instanceof Date) return actual.getTime() === expected.getTime();
   return actual === expected;
 }
@@ -75,15 +80,33 @@ function query(run) {
   return q;
 }
 
-function memoryStore(Model) {
+function duplicateKeyError(fields) {
+  const err = new Error(`E11000 duplicate key error (${fields.join(', ')})`);
+  err.code = 11000;
+  return err;
+}
+
+function memoryStore(Model, { unique = [] } = {}) {
   const docs = [];
   return {
     docs,
     async create(fields) {
       const doc = new Model(fields);
       await doc.validate();
+      // Checked and pushed with no await between, so racing creates cannot both pass.
+      for (const keys of unique) {
+        if (docs.some((d) => keys.every((k) => String(d.get(k)) === String(doc.get(k))))) throw duplicateKeyError(keys);
+      }
       docs.push(doc);
       return doc;
+    },
+    async countDocuments(filter = {}) {
+      return docs.filter((d) => matches(d, filter)).length;
+    },
+    async deleteOne(filter) {
+      const i = docs.findIndex((d) => matches(d, filter));
+      if (i !== -1) docs.splice(i, 1);
+      return { deletedCount: i === -1 ? 0 : 1 };
     },
     find(filter = {}) {
       return query(() => docs.filter((d) => matches(d, filter)));

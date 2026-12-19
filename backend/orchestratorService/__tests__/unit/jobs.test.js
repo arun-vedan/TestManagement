@@ -8,7 +8,7 @@ const request = require('supertest');
 const { errorHandler } = require('@srckube/service-core');
 const Job = require('../../models/job');
 const { createJobsRouter } = require('../../routes/jobs');
-const { memoryStore } = require('../../testHelpers/memoryStore');
+const { memoryStore } = require('../../../shared/test-utils/memoryStore');
 const { loginJob, loginElements } = require('../../testHelpers/fixtures');
 
 function buildApp({ projectId = 7, role = 'admin', store = memoryStore(Job), now } = {}) {
