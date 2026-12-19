@@ -948,6 +948,47 @@ services:
     networks:
         - src-kube-network
 
+  # automation orchestrator (AM-05) -- runner registry; queue and WebSocket come with AM-16.
+  # NOT in deploy/docker-compose.prod.yml yet: deploying it is an owner decision.
+  orchestratorservice:
+    build:
+      context: .  # backend/ root, so the Dockerfile can reach shared/service-core (Sprint 1.1)
+      dockerfile: orchestratorService/dockerfile
+    container_name: orchestratorservice
+    healthcheck:  # WP-061 -- hits the service's own /healthz (unauthenticated,
+      # genuinely pings Mongo/Redis, not just "process is up" -- see
+      # service-core/health.js and EXECUTION_LOG.md's WP-061 entry).
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    depends_on:
+      - mongodb
+    environment:
+      MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/srckube-orchestrator?authSource=admin
+      # Runner registration and deregistration are audited (GV-03); audit() writes
+      # to srckube-comments, like every other auditing service.
+      AUDIT_MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/srckube-comments?authSource=admin
+      # WP-117/118 — requireProjectScope() resolves membership against userService.
+      # Without this every scoped request fails CLOSED with 503 (the WP-111 lesson).
+      userService: userservice:3000
+      PROJECT_SCOPE_CACHE_TTL_MS: ${PROJECT_SCOPE_CACHE_TTL_MS}
+      KeyCloak_URI: http://localhost:8080
+      KeyCloak_Realm: srckube
+      KeyCloak_Secret: ${KEYCLOAK_SECRET}
+      # WP-101 — express-session signing key. Was hardcoded 'mySecret' in every
+      # server.js (and 'test' in service-core/keycloak.js). Unset in production the
+      # service now refuses to start rather than fall back to a shared constant.
+      SESSION_SECRET: ${SESSION_SECRET}
+      KeyCloak_publicKey: MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApG40fNClRvzDE6hKejDSU8KKcT5DjHZqucQmmv5X/G4qk9siRMfNRgICjo4yhMCK+JAoJ33I9SRz46tdHwhQWbBdnB3kloUwKHBcXK6PJGBFRS9r0wOqKuIkZwYh7Dv1h3kbT155lTGBLMYsTCy3T74hhPdn6Z8JsN5KntRkg2y8+w8+cJJGJFt4ooZOTwngJYewJ5+vv7JapdcNap+Ad3BAT3Al2k+lCuX3TEvKmApIlUH42vtTOpYrDQZloFEto5OFJHAHBnZ4XMNIw27FYitSZ/lcUthNDvXknWvGG1FxHcuYT7VFMtwLHOAPrXh7bPmdPBjO7DwqQi1rpEBQiwIDAQAB                      
+      KeyCloak_clientId: node-microservice
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX}
+    ports:
+      - "3022:3000"  
+    networks:
+        - src-kube-network     
+
 # Volumes for persistent storage
 volumes:
   keycloack-themes-postgres:

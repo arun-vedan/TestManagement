@@ -1797,6 +1797,65 @@ services:
     response_buffering: true
     strip_path: true
   write_timeout: 60000
+# AM-05 -- automation orchestrator. The route ships with kong.yml to every
+# environment, including production, where orchestratorservice is NOT deployed
+# yet: there Kong should answer this path with a 5xx until it is. DB-less
+# Kong is expected to resolve upstream hosts per request, not at config
+# load, leaving the other routes unaffected -- NOT YET VERIFIED against a
+# running Kong (AM Phase 0 report); verify before merging.
+- connect_timeout: 60000
+  enabled: true
+  host: orchestratorservice
+  name: orchestratorService
+  port: 3000
+  protocol: http
+  read_timeout: 60000
+  retries: 5
+  routes:
+  - https_redirect_status_code: 426
+    name: orchestratorRunnersRoute
+    path_handling: v0
+    paths:
+    - /api/v1/runners
+    preserve_host: false
+    protocols:
+    - http
+    - https
+    regex_priority: 0
+    request_buffering: true
+    response_buffering: true
+    strip_path: false
+    plugins:
+    - name: jwt
+      enabled: true
+      config:
+        claims_to_verify:
+        - exp
+  write_timeout: 60000
+- connect_timeout: 60000
+  enabled: true
+  host: orchestratorservice
+  name: orchestratorserviceHealth
+  port: 3000
+  protocol: http
+  path: /healthz
+  read_timeout: 60000
+  retries: 5
+  routes:
+  - https_redirect_status_code: 426
+    name: orchestratorserviceHealthRoute
+    path_handling: v0
+    paths:
+    - /healthz/orchestratorservice
+    preserve_host: false
+    protocols:
+    - http
+    - https
+    regex_priority: 0
+    request_buffering: true
+    response_buffering: true
+    strip_path: true
+  write_timeout: 60000
 consumers:
 - username: keycloak-srckube
   custom_id: keycloak-realm-srckube

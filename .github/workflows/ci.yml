@@ -147,3 +147,45 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  automation:
+    name: automation — spec, engine, orchestrator
+    runs-on: ubuntu-latest
+    # AM-02, AM-03 and AM-05. None of this is reached by the jobs above: the
+    # syntax and require checks see only backend/**/*.js (so not the
+    # TypeScript engine), and the only backend Jest job is service-core's.
+    # No live stack: the orchestrator's live suites (api, tenantIsolation)
+    # need Kong, Keycloak and Mongo, and run through scripts/run-api-tests.sh
+    # like every other service's.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: step spec — schema, validator, YAML round-trip
+        working-directory: backend/shared/automation-spec
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+      - name: engine — typecheck and unit tests
+        working-directory: automation/engine
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+      - name: engine — install Chromium for the adapter tests and the spike
+        working-directory: automation/engine
+        run: npx playwright-core install --with-deps chromium
+      - name: engine — tests on headless Chromium
+        working-directory: automation/engine
+        run: npm test
+      # The AM-03 exit criterion, run where it counts: a login spec replays
+      # green 20 times in a row. Exits non-zero on any failed run.
+      - name: engine — 20-run login replay
+        working-directory: automation/engine
+        run: npm run spike
+      - name: orchestrator — unit tests
+        run: |
+          npm ci --no-audit --no-fund --prefix backend/shared/service-core
+          cd backend/orchestratorService
+          npm ci --no-audit --no-fund
+          npm run test:unit
