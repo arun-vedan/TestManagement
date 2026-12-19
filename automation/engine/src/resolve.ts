@@ -35,9 +35,16 @@ function lookup(namespace: string, name: string, ctx: ResolutionContext): string
   }
 }
 
-export function resolveValue(template: string, ctx: ResolutionContext): { value: string; sensitive: boolean } {
+export interface ResolvedValue {
+  value: string;
+  sensitive: boolean;
+  /** Every raw secret used, so callers can mask each one on its own as well as the whole value. */
+  secrets?: string[];
+}
+
+export function resolveValue(template: string, ctx: ResolutionContext): ResolvedValue {
   let out = '';
-  let sensitive = false;
+  const secrets: string[] = [];
   let i = 0;
   while (i < template.length) {
     if (template.startsWith('$${', i)) {
@@ -54,7 +61,7 @@ export function resolveValue(template: string, ctx: ResolutionContext): { value:
         const name = dot === -1 ? '' : inner.slice(dot + 1);
         const value = lookup(namespace, name, ctx);
         if (value === undefined) throw new UnresolvedReferenceError(inner);
-        if (namespace === 'secret') sensitive = true;
+        if (namespace === 'secret') secrets.push(value);
         out += value;
         i = end + 1;
         continue;
@@ -63,5 +70,5 @@ export function resolveValue(template: string, ctx: ResolutionContext): { value:
     out += template[i];
     i += 1;
   }
-  return { value: out, sensitive };
+  return secrets.length > 0 ? { value: out, sensitive: true, secrets } : { value: out, sensitive: false };
 }

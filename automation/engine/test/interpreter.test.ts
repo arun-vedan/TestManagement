@@ -100,6 +100,31 @@ describe('runSpec', () => {
     expect(result.steps[2].result.error!.message).toBe('fill("••••") timed out');
   });
 
+  test('masks the raw secret when it is only part of a value', async () => {
+    const engine = new FakeEngine({ 2: { status: 'failed', durationMs: 5, error: { kind: 'assertion', message: 'page said hunter2-secret is wrong' } } });
+    const spec = {
+      ...loginSpec,
+      steps: [
+        loginSpec.steps[0],
+        loginSpec.steps[1],
+        { fill: { element: 'Login.Password', value: 'Bearer ${secret.password}' } },
+        loginSpec.steps[3]
+      ]
+    };
+    const result = await runSpec(spec, options(engine));
+    expect(JSON.stringify(result)).not.toContain('hunter2-secret');
+    expect(result.steps[2].result.error!.message).toBe('page said •••• is wrong');
+  });
+
+  test('masks each secret in a value built from two secrets', async () => {
+    const engine = new FakeEngine({ 2: { status: 'failed', durationMs: 5, error: { kind: 'assertion', message: 'rejected token-one and token-two' } } });
+    const opts = options(engine);
+    opts.context.secrets = (name) => ({ a: 'token-one', b: 'token-two' })[name];
+    const spec = { ...loginSpec, steps: [loginSpec.steps[0], loginSpec.steps[1], { fill: { element: 'Login.Password', value: '${secret.a}${secret.b}' } }] };
+    const result = await runSpec(spec, opts);
+    expect(result.steps[2].result.error!.message).toBe('rejected •••• and ••••');
+  });
+
   test('a thrown engine error becomes a failed step and stop is still called', async () => {
     const engine = new FakeEngine({ 2: new Error('browser crashed while typing hunter2-secret') });
     const result = await runSpec(loginSpec, options(engine));

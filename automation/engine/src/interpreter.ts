@@ -93,14 +93,18 @@ export async function runSpec(spec: unknown, options: RunOptions): Promise<RunRe
   }
 
   const secrets = new Set<string>();
+  // Longest first, so a composite value is masked whole before its parts.
   const mask = (text: string): string => {
     let out = text;
-    for (const s of secrets) if (s) out = out.split(s).join(MASK);
+    for (const s of [...secrets].sort((a, b) => b.length - a.length)) if (s) out = out.split(s).join(MASK);
     return out;
   };
   const value = (template: string) => {
     const resolved = resolveValue(template, context);
-    if (resolved.sensitive) secrets.add(resolved.value);
+    if (resolved.sensitive) {
+      secrets.add(resolved.value);
+      for (const raw of resolved.secrets ?? []) secrets.add(raw);
+    }
     return resolved;
   };
   const element = (name: string): ResolvedElement => {

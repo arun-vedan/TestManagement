@@ -12,15 +12,15 @@ describe('resolveValue', () => {
     expect(resolveValue('${env.baseUrl}', ctx)).toEqual({ value: 'https://shop.test', sensitive: false });
     expect(resolveValue('${data.email}', ctx)).toEqual({ value: 'ann@example.com', sensitive: false });
     expect(resolveValue('${vars.count}', ctx)).toEqual({ value: '3', sensitive: false });
-    expect(resolveValue('${secret.shopPassword}', ctx)).toEqual({ value: 's3cret!', sensitive: true });
+    expect(resolveValue('${secret.shopPassword}', ctx)).toEqual({ value: 's3cret!', sensitive: true, secrets: ['s3cret!'] });
   });
 
   test('resolves references inside text', () => {
     expect(resolveValue('${env.baseUrl}/login?u=${data.user.name}', ctx).value).toBe('https://shop.test/login?u=Ann');
   });
 
-  test('a value containing a secret is sensitive as a whole', () => {
-    expect(resolveValue('pw=${secret.shopPassword}', ctx)).toEqual({ value: 'pw=s3cret!', sensitive: true });
+  test('a value containing a secret is sensitive as a whole, and lists the raw secret', () => {
+    expect(resolveValue('pw=${secret.shopPassword}', ctx)).toEqual({ value: 'pw=s3cret!', sensitive: true, secrets: ['s3cret!'] });
   });
 
   test('plain text passes through', () => {
