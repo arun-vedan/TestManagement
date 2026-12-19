@@ -13,7 +13,7 @@ const { stubAuth } = require('../../../shared/test-utils/stubAuth');
 
 const UNIQUE = [['projectId', 'application', 'page', 'name'], ['projectId', 'elementId']];
 
-function buildApp({ projectId = 7, role = 'admin', store = memoryStore(Element, { unique: UNIQUE }) } = {}) {
+function buildApp({ projectId = 7, role = 'admin', store = memoryStore(Element, { unique: UNIQUE }), legacy } = {}) {
   const auth = stubAuth({ projectId, role });
   const audits = [];
   let seq = store.docs.length;
@@ -26,6 +26,8 @@ function buildApp({ projectId = 7, role = 'admin', store = memoryStore(Element, 
   const app = express();
   app.use(express.json());
   app.use('/api/v1/objectrepo/elements', router);
+  // Stands in for the legacy router mounted after it in server.js.
+  if (legacy) app.use('/api/v1/objectrepo', legacy);
   app.use(errorHandler);
   return { app, order: auth.order, audits, store };
 }
@@ -245,5 +247,20 @@ describe('resolve', () => {
   ])('refuses %s with 400', async (_label, body) => {
     const { app } = await seeded();
     expect((await request(app).post(`${BASE}/resolve`).send(body)).status).toBe(400);
+  });
+});
+
+describe('unmatched methods stop here (review fix)', () => {
+  test.each([
+    ['patch', BASE],
+    ['delete', BASE],
+    ['patch', `${BASE}/EL-1`],
+    ['get', `${BASE}/resolve`]
+  ])('%s %s is 404 from this router and never reaches the legacy one', async (method, url) => {
+    let reachedLegacy = false;
+    const { app } = buildApp({ legacy: (req, res) => { reachedLegacy = true; res.status(200).json({ legacy: true }); } });
+    const resp = await request(app)[method](url);
+    expect(resp.status).toBe(404);
+    expect(reachedLegacy).toBe(false);
   });
 });

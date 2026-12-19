@@ -1,4 +1,5 @@
 const express = require('express');
+const { ErrorResponse } = require('@srckube/service-core');
 const { createTestControllers } = require('../controllers/tests');
 
 // Every route: keycloak.protect() → requireProjectScope() → authorize(action)
@@ -17,6 +18,10 @@ function createTestsRouter({ protect, scope, authorizeFn, TestVersion, clients, 
     .get(protect(), scope(), authorizeFn('read'), c.versions)
     .post(protect(), scope(), authorizeFn('write'), c.save);
   router.route('/:testCaseId/versions/:version').get(protect(), scope(), authorizeFn('read'), c.getVersion);
+
+  // Anything else ends here as 404, so it never falls through to the legacy
+  // router's /:id routes mounted after this one.
+  router.all('*', (req, res, next) => next(new ErrorResponse('Not found', 404)));
 
   return router;
 }

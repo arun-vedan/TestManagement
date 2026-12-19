@@ -47,13 +47,15 @@ function fakeClients({ cases = { 'TC-1': 3, 'TC-2': 1 }, known = ['Login.Email',
   };
 }
 
-function buildApp({ projectId = 7, role = 'admin', store = memoryStore(TestVersion, { unique: UNIQUE }), clients = fakeClients() } = {}) {
+function buildApp({ projectId = 7, role = 'admin', store = memoryStore(TestVersion, { unique: UNIQUE }), clients = fakeClients(), legacy } = {}) {
   const auth = stubAuth({ projectId, role });
   const audits = [];
   const router = createTestsRouter({ ...auth, TestVersion: store, clients, auditFn: async (req, d) => void audits.push(d) });
   const app = express();
   app.use(express.json());
   app.use(BASE, router);
+  // Stands in for the legacy Gherkin router mounted after it in server.js.
+  if (legacy) app.use('/api/v1/automation', legacy);
   app.use(errorHandler);
   return { app, order: auth.order, audits, store, clients };
 }
@@ -237,6 +239,56 @@ describe('saving', () => {
     const resp = await save(app, 'TC-1', { spec: loginSpec({ steps: [{ open: { url: 'https://example.com' } }] }), baseVersion: 0 });
     expect(resp.status).toBe(201);
     expect(clients.calls.map((c) => c[0])).toEqual(['getTestCase']);
+  });
+});
+
+describe('what the security stack does to a body (review fixes)', () => {
+  // express-mongo-sanitize deletes dotted keys, so an api.request or
+  // expect.value step arrives as {}; xss-clean turns "<" into "&lt;".
+  test('a step that arrived empty is 400 saying why, not a bare schema error', async () => {
+    const { app, store } = buildApp();
+    const resp = await save(app, 'TC-1', { spec: loginSpec({ steps: [{ open: { url: 'https://example.com' } }, {}] }), baseVersion: 0 });
+    expect(resp.status).toBe(400);
+    expect(resp.body.error).toBe('Step 2 arrived empty. Keywords with a dot (api.request, expect.value) are removed by the security middleware and cannot be saved yet');
+    expect(store.docs).toHaveLength(0);
+  });
+
+  test('text that holds &lt; saves with a warning that "<" was changed', async () => {
+    const { app } = buildApp();
+    const steps = [...loginSpec().steps.slice(0, 3), { expect: { element: 'Home.Banner', contains: 'a &lt; b' } }];
+    const resp = await save(app, 'TC-1', { spec: loginSpec({ steps }), baseVersion: 0 });
+    expect(resp.status).toBe(201);
+    expect(resp.body.warnings).toEqual(['Step 4 contains "&lt;": a "<" in test text is changed to "&lt;" on the way in, so the run will look for "&lt;"']);
+  });
+});
+
+describe('through the real security stack', () => {
+  test('an api.request step reaches the controller empty, and the save says why', async () => {
+    const { applyStandardSecurity } = require('@srckube/service-core');
+    const auth = stubAuth();
+    const app = express();
+    app.use(express.json());
+    applyStandardSecurity(app);
+    app.use(BASE, createTestsRouter({ ...auth, TestVersion: memoryStore(TestVersion, { unique: UNIQUE }), clients: fakeClients(), auditFn: async () => {} }));
+    app.use(errorHandler);
+    const spec = loginSpec({ steps: [{ 'api.request': { method: 'GET', url: 'https://example.com' } }] });
+    const resp = await request(app).post(`${BASE}/TC-1/versions`).send({ spec, baseVersion: 0 });
+    expect(resp.status).toBe(400);
+    expect(resp.body.error).toMatch(/^Step 1 arrived empty/);
+  });
+});
+
+describe('unmatched methods stop here (review fix)', () => {
+  test.each([
+    ['put', BASE],
+    ['delete', `${BASE}/TC-1`],
+    ['patch', `${BASE}/TC-1/versions`]
+  ])('%s %s is 404 from this router and never reaches the legacy one', async (method, url) => {
+    let reachedLegacy = false;
+    const { app } = buildApp({ legacy: (req, res) => { reachedLegacy = true; res.status(200).json({ legacy: true }); } });
+    const resp = await request(app)[method](url);
+    expect(resp.status).toBe(404);
+    expect(reachedLegacy).toBe(false);
   });
 });
 

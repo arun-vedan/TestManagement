@@ -1,4 +1,5 @@
 const express = require('express');
+const { ErrorResponse } = require('@srckube/service-core');
 const { createElementControllers } = require('../controllers/elements');
 
 // Every route: keycloak.protect() → requireProjectScope() → authorize(action)
@@ -20,6 +21,10 @@ function createElementsRouter({ protect, scope, authorizeFn, Element, nextSequen
     .get(protect(), scope(), authorizeFn('read'), c.getOne)
     .put(protect(), scope(), authorizeFn('write'), c.update)
     .delete(protect(), scope(), authorizeFn('delete'), c.remove);
+
+  // Anything else ends here as 404, so it never falls through to the legacy
+  // router's /:id routes mounted after this one.
+  router.all('*', (req, res, next) => next(new ErrorResponse('Not found', 404)));
 
   return router;
 }
