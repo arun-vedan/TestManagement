@@ -155,6 +155,14 @@ describe('POST /api/v1/jobs — queue a job', () => {
     expect((await queue(app, rest)).status).toBe(400);
   });
 
+  test('a spec with select and press queues (RC-02)', async () => {
+    const { app } = buildApp();
+    const body = loginJob();
+    body.spec.steps.push({ select: { element: 'Login.Email', option: '1 day' } }, { press: { element: 'Login.Email', key: 'Enter' } });
+    const resp = await queue(app, body);
+    expect(resp.status).toBe(201);
+  });
+
   test('400 for a step a web runner cannot run yet', async () => {
     const { app } = buildApp();
     const body = loginJob();

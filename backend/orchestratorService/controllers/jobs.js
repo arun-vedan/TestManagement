@@ -15,7 +15,7 @@ const { DownstreamError } = require('../lib/clients');
 
 const JOB_ID_RE = /^JOB-[0-9]+$/;
 const TC_RE = /^TC-[0-9]+$/;
-const WEB_KEYWORDS = ['open', 'click', 'fill', 'expect'];
+const WEB_KEYWORDS = ['open', 'click', 'fill', 'select', 'press', 'expect'];
 const STRATEGIES = ['role', 'testId', 'label', 'text', 'css', 'xpath'];
 const BROWSERS = ['chromium', 'firefox', 'webkit'];
 const FINISHED = ['passed', 'failed', 'cancelled', 'error'];
