@@ -61,3 +61,23 @@ describe('resolveElements', () => {
     await expect(c.resolveElements(req, 'a', ['P.E'])).rejects.toMatchObject({ service: 'objectRepoService', status: 502 });
   });
 });
+
+describe('getEnvironment (AM-16)', () => {
+  const ENV_ID = '65a1b2c3d4e5f60718293a4b';
+  const withRelease = { ...env, releaseService: 'releaseservice:3000' };
+
+  test('reads the environment from releaseService with the caller token', async () => {
+    const { calls, request } = fakeRequest(() => ({ status: 200, data: { data: { _id: ENV_ID, name: 'Staging', url: 'https://staging.example', projectId: 7 } } }));
+    expect(await createClients({ request, env: withRelease }).getEnvironment(req, ENV_ID)).toEqual({ id: ENV_ID, name: 'Staging', url: 'https://staging.example' });
+    expect(calls[0]).toMatchObject({
+      method: 'get',
+      url: `http://releaseservice:3000/api/v1/environments/${ENV_ID}`,
+      headers: { Authorization: 'Bearer user-token', 'x-project-id': '7' }
+    });
+  });
+
+  test('404 is null; an unreachable releaseService is 502', async () => {
+    expect(await createClients({ request: async () => { throw httpError(404); }, env: withRelease }).getEnvironment(req, ENV_ID)).toBeNull();
+    await expect(createClients({ request: async () => { throw httpError(500); }, env: withRelease }).getEnvironment(req, ENV_ID)).rejects.toMatchObject({ service: 'releaseService', status: 502 });
+  });
+});

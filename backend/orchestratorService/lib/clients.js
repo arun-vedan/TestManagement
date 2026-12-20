@@ -1,6 +1,6 @@
 // Calls from the orchestrator to automationService and objectRepo when a
-// stored test is queued. Each forwards the caller's own Authorization and
-// project, so scope and permissions apply in the called service exactly as
+// stored test is queued, and to releaseService for a run's environment.
+// Each forwards the caller's own Authorization and project, so scope and permissions apply in the called service exactly as
 // they would to the caller. (automationService/lib/clients.js has the same
 // shape for its own calls.)
 
@@ -61,6 +61,18 @@ function createClients({ request = requestWithRetry, env = process.env } = {}) {
         headers: forwardHeaders(req)
       });
       return resp.data.data;
+    },
+
+    /** AM-16: { id, name, url } of a releaseService environment in the caller's project, or null. */
+    async getEnvironment(req, environmentId) {
+      const resp = await call(
+        'releaseService',
+        { method: 'get', path: `/api/v1/environments/${encodeURIComponent(environmentId)}`, headers: forwardHeaders(req) },
+        { notFoundIsNull: true }
+      );
+      if (!resp) return null;
+      const { _id, name, url } = resp.data.data;
+      return { id: String(_id), name, url: url || '' };
     }
   };
 }

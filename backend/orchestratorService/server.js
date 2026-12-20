@@ -1,6 +1,7 @@
 // Automation orchestrator (AM-05, EX-05). The runner registry, the job queue
 // (/api/v1/jobs, for people) and the agent protocol (/api/v1/agent, for
-// runners). Schedules, environments and stored secrets come later.
+// runners), and each environment's run settings and sealed secrets
+// (/api/v1/run-environments, AM-16). Schedules come later.
 //
 // Wired the same way as automationService, in the same order: metrics and
 // /healthz before session and auth, then Keycloak, the shared security stack,
@@ -25,17 +26,27 @@ const {
   requireProjectScope,
   authorize,
   audit,
-  getNextSequence
+  getNextSequence,
+  encryptSecret,
+  decryptSecret
 } = require('@srckube/service-core');
 const connectDB = require('./config/db');
 const Runner = require('./models/runner');
 const Job = require('./models/job');
+const EnvironmentSettings = require('./models/environmentSettings');
 const { createRunnersRouter } = require('./routes/runners');
 const { createJobsRouter } = require('./routes/jobs');
 const { createAgentRouter } = require('./routes/agent');
+const {
+  createEnvironmentSettingsRouter,
+  RUN_ENVIRONMENTS_PATH,
+  XSS_EXEMPT_PATHS: RUN_ENVIRONMENTS_XSS_EXEMPT
+} = require('./routes/environmentSettings');
 const { createRequireRunner } = require('./middleware/requireRunner');
 const { unlessPath } = require('./lib/unlessPath');
 const { createClients } = require('./lib/clients');
+
+const clients = createClients();
 
 dotenv.config({ path: './config/config.env' });
 
@@ -79,7 +90,7 @@ app.use(
   )
 );
 app.use(unlessAgent(keycloak.middleware()));
-applyStandardSecurity(app);
+applyStandardSecurity(app, { xssExemptPaths: RUN_ENVIRONMENTS_XSS_EXEMPT });
 
 app.use(
   '/api/v1/runners',
@@ -102,7 +113,20 @@ app.use(
     Job,
     nextSequence: () => getNextSequence(Job.db, 'job'),
     auditFn: audit,
-    clients: createClients()
+    clients
+  })
+);
+
+app.use(
+  RUN_ENVIRONMENTS_PATH,
+  createEnvironmentSettingsRouter({
+    protect: () => keycloak.protect(),
+    scope: requireProjectScope,
+    authorizeFn: authorize,
+    EnvironmentSettings,
+    clients,
+    auditFn: audit,
+    crypto: { encryptSecret, decryptSecret }
   })
 );
 
