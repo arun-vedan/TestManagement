@@ -981,6 +981,11 @@ services:
       # from objectRepo, with the caller's own token (AD-11).
       automationService: automationservice:3000
       objectRepoService: objectrepo:3000
+      # AM-16 — a run picks an environment from releaseService (caller's token),
+      # and the environment's secrets are sealed with WP-140's key ring.
+      releaseService: releaseservice:3000
+      CREDENTIAL_KEYS: ${CREDENTIAL_KEYS}
+      CREDENTIAL_ACTIVE_KEY_ID: ${CREDENTIAL_ACTIVE_KEY_ID}
       AUDIT_MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/srckube-comments?authSource=admin
       # WP-117/118 — requireProjectScope() resolves membership against userService.
       # Without this every scoped request fails CLOSED with 503 (the WP-111 lesson).

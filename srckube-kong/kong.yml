@@ -1852,6 +1852,27 @@ services:
       config:
         claims_to_verify:
         - exp
+  # AM-16 / EX-03 -- each environment's run settings and sealed secrets, for
+  # people: strict jwt like every Keycloak route.
+  - https_redirect_status_code: 426
+    name: orchestratorRunEnvironmentsRoute
+    path_handling: v0
+    paths:
+    - /api/v1/run-environments
+    preserve_host: false
+    protocols:
+    - http
+    - https
+    regex_priority: 0
+    request_buffering: true
+    response_buffering: true
+    strip_path: false
+    plugins:
+    - name: jwt
+      enabled: true
+      config:
+        claims_to_verify:
+        - exp
   # EX-05 -- the agent protocol, for runners. WP-033's pattern: jwt with
   # `anonymous: apikeys-anonymous`, so a request with no Keycloak JWT is
   # waved through and the SERVICE authenticates it. The orchestrator's

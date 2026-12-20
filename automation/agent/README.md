@@ -11,7 +11,7 @@ The local agent (EX-05). It runs queued srckube tests on your own machine: it as
    printf '%s' "$TOKEN" > ~/.srckube/runner-token && chmod 600 ~/.srckube/runner-token
    ```
 
-3. Give the agent the secrets your tests use. `${secret.loginPassword}` is read from `SRCKUBE_SECRET_LOGINPASSWORD`: upper-cased, with `.` and `-` as `_`. Secrets never leave this machine, and they are masked in every step report and log line.
+3. Give the agent the secrets your tests use. A job queued against an environment brings that environment's stored secrets: the agent fetches them for that job only, and they win. Anything else is read locally: `${secret.loginPassword}` from `SRCKUBE_SECRET_LOGINPASSWORD`, upper-cased, with `.` and `-` as `_`. Secret values are masked in every step report and log line, and the agent never sends one anywhere. If fetching an environment's secrets fails, the job ends as an error rather than falling back to a local value.
 4. Start it:
 
    ```sh
