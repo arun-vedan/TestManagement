@@ -17,14 +17,22 @@
 export const ROLES = ['admin', 'manager', 'contributor', 'viewer'] as const;
 export type Role = (typeof ROLES)[number];
 
-export const ACTIONS = ['read', 'write', 'delete', 'manage_members', 'manage_project'] as const;
+// AM-06 (GV-01) added the five automation permissions at the end.
+export const ACTIONS = [
+  'read', 'write', 'delete', 'manage_members', 'manage_project',
+  'author_automation', 'run_automation', 'run_protected_environments', 'manage_runners', 'manage_secrets'
+] as const;
 export type Action = (typeof ACTIONS)[number];
 
 const PERMISSION_MATRIX: Record<Role, Record<Action, boolean>> = {
-  admin: { read: true, write: true, delete: true, manage_members: true, manage_project: true },
-  manager: { read: true, write: true, delete: true, manage_members: true, manage_project: false },
-  contributor: { read: true, write: true, delete: false, manage_members: false, manage_project: false },
-  viewer: { read: true, write: false, delete: false, manage_members: false, manage_project: false }
+  admin: { read: true, write: true, delete: true, manage_members: true, manage_project: true,
+    author_automation: true, run_automation: true, run_protected_environments: true, manage_runners: true, manage_secrets: true },
+  manager: { read: true, write: true, delete: true, manage_members: true, manage_project: false,
+    author_automation: true, run_automation: true, run_protected_environments: true, manage_runners: true, manage_secrets: false },
+  contributor: { read: true, write: true, delete: false, manage_members: false, manage_project: false,
+    author_automation: true, run_automation: true, run_protected_environments: false, manage_runners: false, manage_secrets: false },
+  viewer: { read: true, write: false, delete: false, manage_members: false, manage_project: false,
+    author_automation: false, run_automation: false, run_protected_environments: false, manage_runners: false, manage_secrets: false }
 };
 
 export function roleCan(role: Role | null | undefined, action: Action): boolean {
