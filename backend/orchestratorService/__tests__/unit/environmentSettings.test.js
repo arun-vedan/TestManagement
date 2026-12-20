@@ -81,17 +81,19 @@ describe('validators', () => {
   });
 
   test('publicSettings gives defaults for an environment with none, and never values', () => {
-    expect(publicSettings(null, ENV_ID)).toEqual({ environmentId: ENV_ID, protected: false, variables: [], secrets: [] });
+    expect(publicSettings(null, ENV_ID)).toEqual({ environmentId: ENV_ID, protected: false, confirmedUrl: null, variables: [], secrets: [] });
     const doc = new EnvironmentSettings({
       projectId: 7,
       environmentId: ENV_ID,
       protected: true,
+      url: 'https://prod.example',
       variables: [{ name: 'region', value: 'eu' }],
       secrets: [{ name: 'pw', value: 'enc:v1:x', updatedAt: at, updatedBy: 'u' }]
     });
     expect(publicSettings(doc, ENV_ID)).toEqual({
       environmentId: ENV_ID,
       protected: true,
+      confirmedUrl: 'https://prod.example',
       variables: [{ name: 'region', value: 'eu' }],
       secrets: [{ name: 'pw', updatedAt: at, updatedBy: 'u' }]
     });

@@ -112,3 +112,9 @@ Every route is `protect() → scope() → authorize(action)`.
 
 ## Left to the builder
 File split inside the orchestrator, test names, and the wording of 400 messages beyond those fixed above.
+
+## Changes after the whole-branch review (2026-12-20)
+- **A protected environment pins its URL.** releaseService lets any writer (contributors too) change an environment's URL, and its secrets would follow `baseUrl`. Protecting an environment records releaseService's URL then. A queue against a protected environment whose URL has since changed gets 409 until someone with `run_protected_environments` sends `PUT … { confirmUrl: true }`. Responses show `confirmedUrl`.
+- **`baseUrl` is always reserved** when a job names an environment, even one with no URL.
+- **Protection is checked again at run time.** The job records `protectedAtQueue`. If its environment was protected after queueing, the secrets route answers 409 and releases nothing.
+- **Settings changes are audited with before and after.** `audit()` stores a summary instead of them, so update events pass none.

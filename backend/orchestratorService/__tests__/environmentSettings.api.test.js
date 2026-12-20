@@ -93,6 +93,14 @@ describe('environment settings and secrets (AM-16, live)', () => {
     expect(queued.status).toBe(201);
     expect(queued.data.data.env).toEqual([{ name: 'baseUrl', value: 'http://prod.invalid' }]);
     expect((await fx.owner.post(`/api/v1/jobs/${queued.data.data.jobId}/cancel`, {})).status).toBe(200);
+
+    // A contributor may edit the environment in releaseService, but a changed
+    // URL stops protected runs until a manager confirms it.
+    expect((await fx.as.contributor.put(`/api/v1/environments/${prod}`, { url: 'http://evil.invalid' })).status).toBe(200);
+    const blocked = await fx.as.manager.post('/api/v1/jobs', jobBody({ environmentId: prod }));
+    expect(blocked.status).toBe(409);
+    expect((await fx.as.contributor.put(`${BASE}/${prod}`, { confirmUrl: true })).status).toBe(403);
+    expect((await fx.as.manager.put(`${BASE}/${prod}`, { confirmUrl: true })).data.data.confirmedUrl).toBe('http://evil.invalid');
   });
 
   it('the body cannot repoint an environment', async () => {

@@ -374,6 +374,24 @@ describe('the job’s environment secrets (AM-16)', () => {
     expect(after.text).not.toContain('pa<ss');
   });
 
+  test('an environment protected after the job was queued releases nothing (review fix)', async () => {
+    const { app, settings, me, job } = await setup();
+    await claim(app, me.token);
+    await settings.findOneAndUpdate({ projectId: 7, environmentId: ENV_ID }, { protected: true });
+    const resp = await secretsOf(app, me.token, job.jobId);
+    expect(resp.status).toBe(409);
+    expect(resp.body.error).toBe('Staging was protected after this job was queued; queue it again');
+    expect(resp.text).not.toContain('pa<ss');
+  });
+
+  test('a job queued while the environment was protected still gets its secrets', async () => {
+    const { app, settings, jobs, me } = await setup();
+    await settings.findOneAndUpdate({ projectId: 7, environmentId: ENV_ID }, { protected: true });
+    const protectedJob = await addJob(jobs, { environmentId: ENV_ID, environmentName: 'Staging', secretNames: ['loginPassword'], protectedAtQueue: true, queuedAt: new Date(Date.now() - 60000) });
+    await claim(app, me.token);
+    expect((await secretsOf(app, me.token, protectedJob.jobId)).body.data.secrets).toEqual([{ name: 'loginPassword', value: 'pa<ss' }]);
+  });
+
   test('a secret deleted since queueing is left out', async () => {
     const { app, settings, me, job } = await setup();
     await claim(app, me.token);

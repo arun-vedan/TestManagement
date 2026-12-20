@@ -61,6 +61,9 @@ const jobSchema = new mongoose.Schema(
     environmentId: { type: String },
     environmentName: { type: String },
     secretNames: { type: [String], default: [] },
+    // Whether the environment was protected when the job was queued. If it is
+    // protected later, the job was never checked for it: its secrets stay sealed.
+    protectedAtQueue: { type: Boolean },
     // Derived on create, never taken from a request body (EX-07).
     requiredCapabilities: { type: [String], default: [] },
     runnerId: { type: String, default: null },

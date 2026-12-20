@@ -6,8 +6,12 @@
 // Extra checks beyond the route's own action, from the shared role table:
 // - changing `protected` needs manage_secrets (only those it restrains could
 //   want to lift it, so it sits with the people who own the secrets);
-// - changing a protected environment's variables needs
-//   run_protected_environments (they decide where its secrets are sent).
+// - changing a protected environment's variables, or confirming its URL,
+//   needs run_protected_environments (they decide where its secrets go).
+//
+// Protecting an environment pins the URL releaseService has for it then.
+// releaseService lets any writer change that URL, so a protected environment
+// runs only while the two still match; { confirmUrl: true } pins the new one.
 
 const { ErrorResponse, asyncHandler, roleCan } = require('@srckube/service-core');
 const { DownstreamError } = require('../lib/clients');
@@ -93,8 +97,11 @@ function createEnvironmentSettingsControllers({ EnvironmentSettings, clients, au
 
   const update = asyncHandler(async (req, res, next) => {
     const body = req.body || {};
-    if (body.protected === undefined && body.variables === undefined) return next(new ErrorResponse('Send protected, variables or both', 400));
+    if (body.protected === undefined && body.variables === undefined && body.confirmUrl === undefined) {
+      return next(new ErrorResponse('Send protected, variables or confirmUrl', 400));
+    }
     if (body.protected !== undefined && typeof body.protected !== 'boolean') return next(new ErrorResponse('protected must be true or false', 400));
+    if (body.confirmUrl !== undefined && body.confirmUrl !== true) return next(new ErrorResponse('confirmUrl must be true', 400));
     if (body.variables !== undefined) {
       const problem = validateVariables(body.variables);
       if (problem) return next(new ErrorResponse(problem, 400));
@@ -109,14 +116,21 @@ function createEnvironmentSettingsControllers({ EnvironmentSettings, clients, au
       if (body.variables !== undefined && current.protected && !can(req, 'run_protected_environments')) {
         return new ErrorResponse(`${env.name} is protected: changing its variables needs run_protected_environments`, 403);
       }
+      const willBeProtected = body.protected !== undefined ? body.protected : current.protected;
+      if (body.confirmUrl && !willBeProtected) return new ErrorResponse('Only a protected environment has a confirmed URL', 400);
+      if (body.confirmUrl && !can(req, 'run_protected_environments')) {
+        return new ErrorResponse(`Confirming ${env.name}'s URL needs run_protected_environments`, 403);
+      }
       const set = {};
       if (body.protected !== undefined) set.protected = body.protected;
+      if (body.confirmUrl || (body.protected === true && !current.protected)) set.url = env.url;
       if (body.variables !== undefined) set.variables = body.variables.map(({ name, value }) => ({ name, value }));
       return set;
     });
     if (result instanceof ErrorResponse) return next(result);
     const data = publicSettings(result.after, req.params.environmentId);
-    await auditFn(req, { entityType: 'environment-settings', entityId: req.params.environmentId, action: 'update', before: result.before, after: data, summary: `Run settings of ${env.name}` });
+    // No summary: audit() stores a summary instead of before/after (GV-03 wants the change).
+    await auditFn(req, { entityType: 'environment-settings', entityId: req.params.environmentId, action: 'update', before: result.before, after: data });
     res.status(200).json({ success: true, data });
   });
 

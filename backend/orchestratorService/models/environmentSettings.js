@@ -31,6 +31,10 @@ const environmentSettingsSchema = new mongoose.Schema(
     projectId: { type: Number, required: [true, 'Project Id is mandatory'], index: true },
     environmentId: { type: String, required: [true, 'environmentId is required'] },
     protected: { type: Boolean, default: false },
+    // The environment's URL as it was when it was protected or last confirmed.
+    // releaseService lets any writer change an environment's URL, so a
+    // protected environment runs only while its URL still matches this.
+    url: { type: String },
     variables: { type: [namedValueSchema], default: [] },
     secrets: { type: [secretSchema], default: [] },
     rev: { type: Number, default: 0 },

@@ -167,6 +167,9 @@ function createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs = 250
     const names = Array.from(job.secretNames || []);
     if (!job.environmentId || names.length === 0) return res.status(200).json({ success: true, data: { secrets: [] } });
     const settings = await EnvironmentSettings.findOne({ projectId: req.runner.projectId, environmentId: job.environmentId });
+    if (settings && settings.protected && !job.protectedAtQueue) {
+      return next(new ErrorResponse(`${job.environmentName || job.environmentId} was protected after this job was queued; queue it again`, 409));
+    }
     const out = [];
     for (const name of names) {
       const stored = settings && Array.from(settings.secrets).find((s) => s.name === name);

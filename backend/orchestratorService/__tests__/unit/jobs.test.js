@@ -16,9 +16,11 @@ const { DownstreamError } = require('../../lib/clients');
 // AM-16: releaseService knows two environments in project 7.
 const STAGING = '65a1b2c3d4e5f60718293a4b';
 const PROD = '65a1b2c3d4e5f60718293a4c';
+const NO_URL = '65a1b2c3d4e5f60718293a4e';
 const ENVIRONMENTS = {
   [STAGING]: { id: STAGING, name: 'Staging', url: 'https://staging.example' },
-  [PROD]: { id: PROD, name: 'Prod', url: 'https://prod.example' }
+  [PROD]: { id: PROD, name: 'Prod', url: 'https://prod.example' },
+  [NO_URL]: { id: NO_URL, name: 'Bare', url: '' }
 };
 
 // Stand-ins for automationService and objectRepo: TC-1 has versions 1 and 2
@@ -505,11 +507,32 @@ describe('queueing against an environment (AM-16, EX-03)', () => {
   });
 
   test('a protected environment needs run_protected_environments: contributor 403, manager 201', async () => {
-    const settings = await settingsWith({ environmentId: PROD, protected: true });
+    const settings = await settingsWith({ environmentId: PROD, protected: true, url: 'https://prod.example' });
     const refused = await queue(buildApp({ role: 'contributor', settings }).app, { ...withoutEnv(), environmentId: PROD });
     expect(refused.status).toBe(403);
     expect(refused.body.error).toBe('Prod is protected: running against it needs run_protected_environments');
     expect((await queue(buildApp({ role: 'manager', settings }).app, { ...withoutEnv(), environmentId: PROD })).status).toBe(201);
+  });
+
+  test('baseUrl can never come from the body when an environment is picked, even one with no URL (review fix)', async () => {
+    const { app } = buildApp();
+    const resp = await queue(app, { ...withoutEnv(), environmentId: NO_URL, env: [{ name: 'baseUrl', value: 'https://evil.example' }] });
+    expect(resp.status).toBe(400);
+    expect(resp.body.error).toMatch(/baseUrl/);
+  });
+
+  test('a protected environment whose URL changed since it was confirmed is refused until reconfirmed (review fix)', async () => {
+    const settings = await settingsWith({ environmentId: PROD, protected: true, url: 'https://old-prod.example' });
+    const resp = await queue(buildApp({ role: 'manager', settings }).app, { ...withoutEnv(), environmentId: PROD });
+    expect(resp.status).toBe(409);
+    expect(resp.body.error).toMatch(/Prod's URL changed since it was confirmed/);
+  });
+
+  test('the job records whether its environment was protected when queued (review fix)', async () => {
+    const settings = await settingsWith({ environmentId: PROD, protected: true, url: 'https://prod.example' });
+    const resp = await queue(buildApp({ role: 'manager', settings }).app, { ...withoutEnv(), environmentId: PROD });
+    expect(resp.body.data.protectedAtQueue).toBe(true);
+    expect((await queue(buildApp().app, { ...withoutEnv(), environmentId: STAGING })).body.data.protectedAtQueue).toBe(false);
   });
 
   test('secretNames: the secrets the spec uses that the environment holds; no value is stored', async () => {

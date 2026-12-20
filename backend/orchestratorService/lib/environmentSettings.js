@@ -39,10 +39,11 @@ const secretContext = (projectId, environmentId, name) => `orchestrator:project:
 
 /** What a person may see of an environment's settings: never a secret value. */
 function publicSettings(doc, environmentId) {
-  if (!doc) return { environmentId, protected: false, variables: [], secrets: [] };
+  if (!doc) return { environmentId, protected: false, confirmedUrl: null, variables: [], secrets: [] };
   return {
     environmentId,
     protected: Boolean(doc.protected),
+    confirmedUrl: doc.protected ? doc.url || '' : null,
     variables: Array.from(doc.variables, ({ name, value }) => ({ name, value })),
     secrets: Array.from(doc.secrets, ({ name, updatedAt, updatedBy }) => ({ name, updatedAt, updatedBy }))
   };

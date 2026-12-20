@@ -18,7 +18,7 @@ The automation orchestrator (AM-05, EX-05). It holds the runner registry, the jo
 
 | `GET /api/v1/run-environments` | read | Every environment's run settings in the project: `{ environmentId, protected, variables, secrets: [{ name, updatedAt, updatedBy }] }`. Never a secret value. |
 | `GET /api/v1/run-environments/:environmentId` | read | One environment's settings. An environment with none reads as the defaults. |
-| `PUT /api/v1/run-environments/:environmentId` | author_automation | `{ protected?, variables? }`. Changing `protected` also needs `manage_secrets`. Changing a protected environment's variables also needs `run_protected_environments`. 404 unless releaseService has the environment in the project. |
+| `PUT /api/v1/run-environments/:environmentId` | author_automation | `{ protected?, variables?, confirmUrl? }`. Changing `protected` also needs `manage_secrets`. Changing a protected environment's variables, or `confirmUrl: true`, also needs `run_protected_environments`. 404 unless releaseService has the environment in the project. |
 | `PUT /api/v1/run-environments/:environmentId/secrets/:name` | manage_secrets | `{ value }`, 1–4000 characters: sealed, then stored. Answers the settings without values. |
 | `DELETE /api/v1/run-environments/:environmentId/secrets/:name` | manage_secrets | Removes the secret. 404 if there is none. |
 
@@ -50,8 +50,11 @@ An environment's name and URL live in releaseService (`/api/v1/environments`). T
 When a job names `environmentId`:
 - its `env` starts with `baseUrl` (the environment's URL) and the variables;
 - the body may add names but never replace one of them, so nobody can point an environment's secrets at another host;
-- a protected environment needs `run_protected_environments`;
-- the job records `secretNames`, the environment's secrets its spec uses, never a value.
+- a protected environment needs `run_protected_environments`, and its releaseService URL must still be the one confirmed when it was protected (or since, with `confirmUrl: true`). Otherwise 409. releaseService lets any writer change an environment's URL, and the secrets would follow it;
+- the body can never set `baseUrl`;
+- the job records `secretNames`, the environment's secrets its spec uses, never a value, and `protectedAtQueue`.
+
+If an environment becomes protected after a job was queued against it, the runner gets 409 instead of its secrets, and the job has to be queued again.
 
 The agent fetches the values while it runs the job. They win over its local `SRCKUBE_SECRET_*` values, which still fill any gap. `/api/v1/run-environments` skips xss-clean's `<` escaping (owner decision, 2026-12-20), so a password holding `<` is stored as typed. The router ends unmatched requests itself.
 

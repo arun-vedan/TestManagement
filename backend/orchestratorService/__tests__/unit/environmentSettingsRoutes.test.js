@@ -75,7 +75,7 @@ describe('reading', () => {
     const { app } = buildApp({ role: 'viewer' });
     const resp = await request(app).get(`${BASE}/${ENV_ID}`);
     expect(resp.status).toBe(200);
-    expect(resp.body.data).toEqual({ environmentId: ENV_ID, protected: false, variables: [], secrets: [] });
+    expect(resp.body.data).toEqual({ environmentId: ENV_ID, protected: false, confirmedUrl: null, variables: [], secrets: [] });
   });
 
   test('a malformed environment id is 404', async () => {
@@ -120,6 +120,32 @@ describe('variables and protection', () => {
     expect((await putSettings(app, {})).status).toBe(400);
     expect((await putSettings(app, { protected: 'yes' })).status).toBe(400);
     expect((await putSettings(app, { variables: [{ name: 'baseUrl', value: 'x' }] })).status).toBe(400);
+  });
+});
+
+describe('a protected environment pins its URL (review fix)', () => {
+  test('protecting records the URL releaseService has now', async () => {
+    const { app } = buildApp();
+    const resp = await putSettings(app, { protected: true });
+    expect(resp.body.data.confirmedUrl).toBe('https://staging.example');
+  });
+
+  test('confirming the URL again needs run_protected_environments, and a protected environment', async () => {
+    const store = memoryStore(EnvironmentSettings, { unique: [['projectId', 'environmentId']] });
+    expect((await putSettings(buildApp({ store }).app, { confirmUrl: true })).status).toBe(400);
+    await putSettings(buildApp({ store }).app, { protected: true });
+    const refused = await putSettings(buildApp({ role: 'contributor', store }).app, { confirmUrl: true });
+    expect(refused.status).toBe(403);
+    expect(refused.body.error).toMatch(/run_protected_environments/);
+    expect((await putSettings(buildApp({ role: 'manager', store }).app, { confirmUrl: true })).body.data.confirmedUrl).toBe('https://staging.example');
+  });
+
+  test('a settings change is audited with before and after, not a summary that would replace them', async () => {
+    const { app, audits } = buildApp();
+    await putSettings(app, { protected: true });
+    expect(audits[0].summary).toBeUndefined();
+    expect(audits[0].before).toBeNull();
+    expect(audits[0].after).toMatchObject({ protected: true });
   });
 });
 
