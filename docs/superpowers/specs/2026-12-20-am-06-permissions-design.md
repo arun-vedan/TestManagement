@@ -21,7 +21,7 @@ The orchestrator stays out of production until AM-06 is done (owner decision, 20
 - Merging, and deploying the orchestrator. The owner holds the merge.
 
 ## Anti-goals
-- Anyone losing an ability they have today, other than contributors losing runner registration and deletion.
+- Anyone losing an ability they have today, other than contributors losing runner registration. (Deleting a runner was already `delete`, managers and up, so its audience is unchanged.)
 - A second source of truth. Services keep importing `roleCan` from service-core.
 
 ## Approaches

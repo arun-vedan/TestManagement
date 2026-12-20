@@ -7,10 +7,11 @@ const { trackProject, trackOrganization, purgeTrackedFixtures } = require('./fix
 // each project role, for live permission suites through Kong. Modelled on
 // releaseService/__tests__/rbacMatrix.test.js's setup.
 //
-// Each persona's first read is retried until it answers 200. requireProjectScope()
-// caches project lists per container, and a fresh member can be refused for a
-// moment. After that warm-up a 403 is the role table speaking, not the cache,
-// so suites can assert refusals without retrying them.
+// Each persona's first read must answer 200 (retried briefly) before any suite
+// asserts. That proves the persona is a member and that Kong routes the
+// service, so a later 403 comes from authorize() and the role table. Personas
+// are added to the project before their first request, so requireProjectScope()'s
+// per-(user, project) cache never holds a negative entry for them.
 
 const ROLES = ['admin', 'manager', 'contributor', 'viewer'];
 const BASE_URL = process.env.TEST_BASE_URL || 'http://localhost:8000';
