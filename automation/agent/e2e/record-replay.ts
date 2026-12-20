@@ -10,7 +10,9 @@
 //      a select, Sign in, and an Assert on the banner. Then saves it.
 //   4. Reads it back: version 1, the expected six steps, four new elements,
 //      Login.Email reused, the password nowhere.
-//   5. Queues the saved test by testCaseId and lets the agent run it: it must pass.
+//   5. Stores the password as a secret of a new environment (AM-16), queues the
+//      saved test by testCaseId against that environment, and lets the agent
+//      run it with NO local secrets: the value must come from the environment.
 //   6. Removes everything it created. Exits 1 on any failure.
 //
 // Needs TEST_KEYCLOAK_CLIENT_SECRET (as the live suites do), the stack on
@@ -131,8 +133,17 @@ async function main(): Promise<number> {
     cleanups.push(() => raw.delete(`/api/v1/runners/${reg.data.data.runnerId}`));
     const leftover = await raw.get('/api/v1/jobs?status=queued');
     for (const j of leftover.data.data || []) await raw.post(`/api/v1/jobs/${j.jobId}/cancel`, {});
-    const job = await raw.post('/api/v1/jobs', { testCaseId, env: [{ name: 'baseUrl', value: app.url }], data: [{ name: 'email', value: EMAIL }] });
+    // AM-16: the environment carries the base URL and the password.
+    const environment = await raw.post('/api/v1/environments', { name: `rec-e2e ${Date.now()}`, url: app.url });
+    if (environment.status !== 201) throw new Error(`Creating the environment answered ${environment.status}`);
+    const environmentId: string = environment.data.data._id;
+    cleanups.push(() => raw.delete(`/api/v1/environments/${environmentId}`));
+    const sealed = await raw.put(`/api/v1/run-environments/${environmentId}/secrets/loginPassword`, { value: PASSWORD });
+    check(sealed.status === 200 && !JSON.stringify(sealed.data).includes(PASSWORD), 'the password is stored as the environment secret loginPassword, and not echoed', sealed.status);
+    cleanups.push(() => raw.delete(`/api/v1/run-environments/${environmentId}/secrets/loginPassword`));
+    const job = await raw.post('/api/v1/jobs', { testCaseId, environmentId, data: [{ name: 'email', value: EMAIL }] });
     if (job.status !== 201) throw new Error(`Queueing answered ${job.status}: ${JSON.stringify(job.data)}`);
+    check(JSON.stringify(job.data.data.secretNames) === '["loginPassword"]', `${job.data.data.jobId} names the environment secret it needs`, job.data.data.secretNames);
     const client = new OrchestratorClient(BASE_URL, reg.data.registrationToken);
     const controller = new AbortController();
     const complete = client.complete.bind(client);
@@ -143,7 +154,8 @@ async function main(): Promise<number> {
     const exit = await runAgent({
       client,
       engineFactory: () => new PlaywrightEngine(),
-      secrets: envSecrets({ SRCKUBE_SECRET_LOGINPASSWORD: PASSWORD }),
+      // No local secrets: the password must arrive from the environment.
+      secrets: envSecrets({}),
       outputDir,
       headed: false,
       once: false,
