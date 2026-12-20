@@ -6,9 +6,8 @@ const { createRunnerControllers } = require('../controllers/runners');
 // middleware arrive as arguments so the unit tests can check that order; the
 // server passes the real ones.
 //
-// TODO(AM-06): registering and deleting runners should require the new
-// "manage runners" permission (GV-01). Until AM-06 defines it, they use the
-// existing write and delete actions, so viewers are refused.
+// Registering and deleting need manage_runners (AM-06, GV-01): managers and
+// admins. A runner attaches a machine to the project.
 function createRunnersRouter({ protect, scope, authorizeFn, Runner, nextSequence, auditFn }) {
   const c = createRunnerControllers({ Runner, nextSequence, auditFn });
   const router = express.Router();
@@ -16,12 +15,12 @@ function createRunnersRouter({ protect, scope, authorizeFn, Runner, nextSequence
   router
     .route('/')
     .get(protect(), scope(), authorizeFn('read'), c.list)
-    .post(protect(), scope(), authorizeFn('write'), c.register);
+    .post(protect(), scope(), authorizeFn('manage_runners'), c.register);
 
   router
     .route('/:runnerId')
     .get(protect(), scope(), authorizeFn('read'), c.getOne)
-    .delete(protect(), scope(), authorizeFn('delete'), c.remove);
+    .delete(protect(), scope(), authorizeFn('manage_runners'), c.remove);
 
   return router;
 }

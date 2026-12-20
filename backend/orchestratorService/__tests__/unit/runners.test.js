@@ -11,7 +11,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const request = require('supertest');
-const { errorHandler } = require('@srckube/service-core');
+const { errorHandler, roleCan } = require('@srckube/service-core');
 const Runner = require('../../models/runner');
 const { createRunnersRouter } = require('../../routes/runners');
 
@@ -58,8 +58,7 @@ function buildApp({ projectId = 7, role = 'admin' } = {}) {
     },
     authorizeFn: (action) => (req, res, next) => {
       order.push(`authorize:${action}`);
-      const allowed = { admin: ['read', 'write', 'delete'], viewer: ['read'] }[role];
-      if (!allowed.includes(action)) return res.status(403).json({ success: false, error: 'forbidden' });
+      if (!roleCan(role, action)) return res.status(403).json({ success: false, error: 'forbidden' });
       next();
     },
     Runner: store,
@@ -159,6 +158,14 @@ describe('POST /api/v1/runners — register a runner', () => {
     const { app } = buildApp({ role: 'viewer' });
     expect((await register(app)).status).toBe(403);
   });
+
+  test('registering and deleting runners need manage_runners: managers can, contributors cannot (AM-06)', async () => {
+    const contributor = buildApp({ role: 'contributor' });
+    expect((await register(contributor.app)).status).toBe(403);
+    expect((await request(contributor.app).delete('/api/v1/runners/RNR-1')).status).toBe(403);
+    const manager = buildApp({ role: 'manager' });
+    expect((await register(manager.app)).status).toBe(201);
+  });
 });
 
 describe('GET and DELETE /api/v1/runners', () => {
@@ -210,9 +217,9 @@ describe('GET and DELETE /api/v1/runners', () => {
   test('every route mounts protect → scope → authorize', async () => {
     const cases = [
       ['get', '/api/v1/runners', 'read'],
-      ['post', '/api/v1/runners', 'write'],
+      ['post', '/api/v1/runners', 'manage_runners'],
       ['get', '/api/v1/runners/RNR-1', 'read'],
-      ['delete', '/api/v1/runners/RNR-1', 'delete']
+      ['delete', '/api/v1/runners/RNR-1', 'manage_runners']
     ];
     for (const [method, url, action] of cases) {
       const { app, order } = buildApp();

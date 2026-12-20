@@ -5,7 +5,7 @@
 
 const express = require('express');
 const request = require('supertest');
-const { errorHandler } = require('@srckube/service-core');
+const { errorHandler, roleCan } = require('@srckube/service-core');
 const Job = require('../../models/job');
 const { createJobsRouter } = require('../../routes/jobs');
 const { memoryStore } = require('../../../shared/test-utils/memoryStore');
@@ -52,8 +52,7 @@ function buildApp({ projectId = 7, role = 'admin', store = memoryStore(Job), now
     },
     authorizeFn: (action) => (req, res, next) => {
       order.push(`authorize:${action}`);
-      const allowed = { admin: ['read', 'write', 'delete'], viewer: ['read'] }[role];
-      if (!allowed.includes(action)) return res.status(403).json({ success: false, error: 'forbidden' });
+      if (!roleCan(role, action)) return res.status(403).json({ success: false, error: 'forbidden' });
       next();
     },
     Job: store,
@@ -85,10 +84,10 @@ describe('route order', () => {
     await request(app).get('/api/v1/jobs/JOB-1');
     await request(app).post('/api/v1/jobs/JOB-1/cancel');
     expect(order).toEqual([
-      'protect', 'scope', 'authorize:write',
+      'protect', 'scope', 'authorize:run_automation',
       'protect', 'scope', 'authorize:read',
       'protect', 'scope', 'authorize:read',
-      'protect', 'scope', 'authorize:write'
+      'protect', 'scope', 'authorize:run_automation'
     ]);
   });
 
@@ -96,6 +95,13 @@ describe('route order', () => {
     const { app } = buildApp({ role: 'viewer' });
     expect((await queue(app)).status).toBe(403);
     expect((await request(app).post('/api/v1/jobs/JOB-1/cancel')).status).toBe(403);
+  });
+
+  test('a contributor can queue and cancel: both need run_automation (AM-06)', async () => {
+    const { app } = buildApp({ role: 'contributor' });
+    const queued = await queue(app);
+    expect(queued.status).toBe(201);
+    expect((await request(app).post(`/api/v1/jobs/${queued.body.data.jobId}/cancel`)).status).toBe(200);
   });
 });
 

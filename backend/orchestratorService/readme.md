@@ -31,7 +31,7 @@ Kong passes `/api/v1/agent` through with the jwt plugin's `anonymous` consumer (
 
 A running job with no report for 5 minutes becomes `error` ("The runner stopped reporting").
 
-Registering, deleting, queueing and cancelling are audited. They should require the "manage runners" and "run automation" permissions; until AM-06 defines them, they use `write` and `delete`.
+Registering, deleting, queueing and cancelling are audited. Registering and deleting a runner need `manage_runners` (managers and admins). Queueing and cancelling need `run_automation` (contributors and up). Reads need `read`.
 
 The database is `srckube-orchestrator`; the collections are `runners` and `jobs`. Queueing a stored test needs the `automationService` and `objectRepoService` env vars.
 

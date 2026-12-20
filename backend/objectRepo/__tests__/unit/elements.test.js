@@ -58,11 +58,11 @@ describe('route order', () => {
     await request(app).put(`${BASE}/EL-1`).send({ locators: [{ strategy: 'css', value: '#e' }] });
     await request(app).delete(`${BASE}/EL-1`);
     expect(order).toEqual([
-      'protect', 'scope', 'authorize:write',
+      'protect', 'scope', 'authorize:author_automation',
       'protect', 'scope', 'authorize:read',
       'protect', 'scope', 'authorize:read',
       'protect', 'scope', 'authorize:read',
-      'protect', 'scope', 'authorize:write',
+      'protect', 'scope', 'authorize:author_automation',
       'protect', 'scope', 'authorize:delete'
     ]);
   });
@@ -73,6 +73,15 @@ describe('route order', () => {
     expect((await request(app).put(`${BASE}/EL-1`).send({})).status).toBe(403);
     expect((await request(app).delete(`${BASE}/EL-1`)).status).toBe(403);
     expect((await request(app).get(BASE)).status).toBe(200);
+  });
+
+  test('a contributor can create and change elements but not delete them (AM-06)', async () => {
+    const { app } = buildApp({ role: 'contributor' });
+    const made = await create(app);
+    expect(made.status).toBe(201);
+    const id = made.body.data.elementId;
+    expect((await request(app).put(`${BASE}/${id}`).send({ locators: [{ strategy: 'label', value: 'E-mail' }] })).status).toBe(200);
+    expect((await request(app).delete(`${BASE}/${id}`)).status).toBe(403);
   });
 });
 

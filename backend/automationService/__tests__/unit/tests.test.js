@@ -79,7 +79,7 @@ describe('route order', () => {
     await request(app).get(`${BASE}/TC-1/versions`);
     await request(app).get(`${BASE}/TC-1/versions/1`);
     expect(order).toEqual([
-      'protect', 'scope', 'authorize:write',
+      'protect', 'scope', 'authorize:author_automation',
       'protect', 'scope', 'authorize:read',
       'protect', 'scope', 'authorize:read',
       'protect', 'scope', 'authorize:read',
@@ -93,6 +93,12 @@ describe('route order', () => {
     expect((await save(app)).status).toBe(403);
     expect(store.docs).toHaveLength(0);
     expect((await request(app).get(BASE)).status).toBe(200);
+  });
+
+  test('a contributor can save: saving needs author_automation (AM-06)', async () => {
+    const { app, store } = buildApp({ role: 'contributor' });
+    expect((await save(app)).status).toBe(201);
+    expect(store.docs).toHaveLength(1);
   });
 });
 

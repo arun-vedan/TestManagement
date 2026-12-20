@@ -34,7 +34,7 @@ Mongo-sanitize still runs, and the Gherkin routes keep the escaping.
 | `GET /:testCaseId` | read | The latest version with its spec; 404 when the case has none. |
 | `GET /:testCaseId/versions` | read | All versions, newest first, without specs. |
 | `GET /:testCaseId/versions/:version` | read | One version with its spec. |
-| `POST /:testCaseId/versions` | write | `{ spec, baseVersion }`. `baseVersion` is the version the edit started from (0 for the first). 400 for an invalid spec or one for another case; 404 if testRepoService has no such case in the project; 409 if someone saved since `baseVersion`. 201 `{ data, warnings }`: warnings name elements the object repository lacks. |
+| `POST /:testCaseId/versions` | author_automation | `{ spec, baseVersion }`. `baseVersion` is the version the edit started from (0 for the first). 400 for an invalid spec or one for another case; 404 if testRepoService has no such case in the project; 409 if someone saved since `baseVersion`. 201 `{ data, warnings }`: warnings name elements the object repository lacks. |
 
 A save asks testRepoService for the test case and objectRepo for the elements,
 forwarding the caller's own token (`testRepoService`, `objectRepoService` env

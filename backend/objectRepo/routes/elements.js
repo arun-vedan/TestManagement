@@ -19,14 +19,14 @@ function createElementsRouter({ protect, scope, authorizeFn, Element, nextSequen
   router
     .route('/')
     .get(protect(), scope(), authorizeFn('read'), c.list)
-    .post(protect(), scope(), authorizeFn('write'), c.create);
+    .post(protect(), scope(), authorizeFn('author_automation'), c.create);
 
   router.route('/resolve').post(protect(), scope(), authorizeFn('read'), c.resolve);
 
   router
     .route('/:elementId')
     .get(protect(), scope(), authorizeFn('read'), c.getOne)
-    .put(protect(), scope(), authorizeFn('write'), c.update)
+    .put(protect(), scope(), authorizeFn('author_automation'), c.update)
     .delete(protect(), scope(), authorizeFn('delete'), c.remove);
 
   // Anything else ends here as 404, so it never falls through to the legacy

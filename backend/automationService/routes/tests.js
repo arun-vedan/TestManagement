@@ -22,7 +22,7 @@ function createTestsRouter({ protect, scope, authorizeFn, TestVersion, clients, 
   router
     .route('/:testCaseId/versions')
     .get(protect(), scope(), authorizeFn('read'), c.versions)
-    .post(protect(), scope(), authorizeFn('write'), c.save);
+    .post(protect(), scope(), authorizeFn('author_automation'), c.save);
   router.route('/:testCaseId/versions/:version').get(protect(), scope(), authorizeFn('read'), c.getVersion);
 
   // Anything else ends here as 404, so it never falls through to the legacy

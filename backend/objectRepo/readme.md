@@ -31,9 +31,9 @@ escaping.
 | Route | Action | Does |
 |---|---|---|
 | `GET /` | read | The project's elements, sorted by application, page and name; `?application=`, `?page=`. |
-| `POST /` | write | `{ application, page, name, locators: [{ strategy, value, name? }] }`. Strategy is one of role, testId, label, text, css, xpath. 409 if the application already has `page.name`. Returns `EL-n`. |
+| `POST /` | author_automation | `{ application, page, name, locators: [{ strategy, value, name? }] }`. Strategy is one of role, testId, label, text, css, xpath. 409 if the application already has `page.name`. Returns `EL-n`. |
 | `GET /:elementId` | read | One element, such as `EL-3`; 404 outside the project. |
-| `PUT /:elementId` | write | `{ locators }`: replaces the locators. Page and name cannot change. |
+| `PUT /:elementId` | author_automation | `{ locators }`: replaces the locators. Page and name cannot change. |
 | `DELETE /:elementId` | delete | Deletes. Tests that still name it get a warning on save and a 400 when queued. |
 | `POST /resolve` | read | `{ application, names: ["Login.Email", …] }` → `{ elements: [{ name, locators }], missing: [names] }`, at most 500 names. automationService and the orchestrator use it. |
 
