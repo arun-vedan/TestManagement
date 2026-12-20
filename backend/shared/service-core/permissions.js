@@ -56,7 +56,22 @@ function orgRoleCan(role, action) {
 // 'manage_members' and 'manage_project' are userService-only (project
 // membership mutation, and project rename/archive/restore respectively) --
 // listed here anyway so the matrix stays one shared table instead of two.
-const ACTIONS = ['read', 'write', 'delete', 'manage_members', 'manage_project'];
+//
+// AM-06 (GV-01) — the five automation permissions, decided 2026-12-20:
+// - author_automation: save automated-test versions and object-repository
+//   elements (contributor and up, like write).
+// - run_automation: queue and cancel automated runs (contributor and up).
+// - run_protected_environments: run against an environment marked
+//   protected (manager and up). Nothing checks it yet: environments arrive
+//   with EX-03.
+// - manage_runners: register and delete runners, which attach a machine to
+//   the project (manager and up).
+// - manage_secrets: create and change stored secrets (admin only). Nothing
+//   checks it yet: stored secrets arrive with AM-16.
+const ACTIONS = [
+  'read', 'write', 'delete', 'manage_members', 'manage_project',
+  'author_automation', 'run_automation', 'run_protected_environments', 'manage_runners', 'manage_secrets'
+];
 
 // - viewer: read-only everywhere (WP-022 acceptance criterion, verbatim).
 // - contributor: day-to-day content work (create/update test cases,
@@ -71,10 +86,14 @@ const ACTIONS = ['read', 'write', 'delete', 'manage_members', 'manage_project'];
 //   EXECUTION_LOG.md's WP-022 report.
 // - admin: everything.
 const PERMISSION_MATRIX = {
-  admin: { read: true, write: true, delete: true, manage_members: true, manage_project: true },
-  manager: { read: true, write: true, delete: true, manage_members: true, manage_project: false },
-  contributor: { read: true, write: true, delete: false, manage_members: false, manage_project: false },
-  viewer: { read: true, write: false, delete: false, manage_members: false, manage_project: false }
+  admin: { read: true, write: true, delete: true, manage_members: true, manage_project: true,
+    author_automation: true, run_automation: true, run_protected_environments: true, manage_runners: true, manage_secrets: true },
+  manager: { read: true, write: true, delete: true, manage_members: true, manage_project: false,
+    author_automation: true, run_automation: true, run_protected_environments: true, manage_runners: true, manage_secrets: false },
+  contributor: { read: true, write: true, delete: false, manage_members: false, manage_project: false,
+    author_automation: true, run_automation: true, run_protected_environments: false, manage_runners: false, manage_secrets: false },
+  viewer: { read: true, write: false, delete: false, manage_members: false, manage_project: false,
+    author_automation: false, run_automation: false, run_protected_environments: false, manage_runners: false, manage_secrets: false }
 };
 
 function roleCan(role, action) {

@@ -141,6 +141,24 @@ describe('authorize()', () => {
       }
     });
 
+    it('denies the automation permissions on an archived project even for admin (AM-06)', () => {
+      for (const action of ['author_automation', 'run_automation', 'manage_runners']) {
+        const req = makeReq({ project: ARCHIVED_PROJECT, sub: 'user-admin' });
+        const next = jest.fn();
+        authorize(action)(req, {}, next);
+        expect(next.mock.calls[0][0].statusCode).toBe(403);
+      }
+    });
+
+    it('allows run_automation on an active project for a contributor, and refuses manage_runners (AM-06)', () => {
+      const run = jest.fn();
+      authorize('run_automation')(makeReq({ sub: 'user-contrib' }), {}, run);
+      expect(run).toHaveBeenCalledWith();
+      const runners = jest.fn();
+      authorize('manage_runners')(makeReq({ sub: 'user-contrib' }), {}, runners);
+      expect(runners.mock.calls[0][0].statusCode).toBe(403);
+    });
+
     it('still allows manage_project on an archived project for admin (needed to restore it)', () => {
       const req = makeReq({ project: ARCHIVED_PROJECT, sub: 'user-admin' });
       const next = jest.fn();

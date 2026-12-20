@@ -27,12 +27,23 @@ describe('WP-022 permission matrix', () => {
   // acceptance criterion from the WP-022 brief, spelled out explicitly
   // (not just derived from the matrix object) so a future edit to
   // PERMISSION_MATRIX that silently changes behavior fails a readable test.
+  // AM-06 (GV-01) added the last five columns: the automation permissions.
   const EXPECTED = {
-    admin: { read: true, write: true, delete: true, manage_members: true, manage_project: true },
-    manager: { read: true, write: true, delete: true, manage_members: true, manage_project: false },
-    contributor: { read: true, write: true, delete: false, manage_members: false, manage_project: false },
-    viewer: { read: true, write: false, delete: false, manage_members: false, manage_project: false }
+    admin: { read: true, write: true, delete: true, manage_members: true, manage_project: true,
+      author_automation: true, run_automation: true, run_protected_environments: true, manage_runners: true, manage_secrets: true },
+    manager: { read: true, write: true, delete: true, manage_members: true, manage_project: false,
+      author_automation: true, run_automation: true, run_protected_environments: true, manage_runners: true, manage_secrets: false },
+    contributor: { read: true, write: true, delete: false, manage_members: false, manage_project: false,
+      author_automation: true, run_automation: true, run_protected_environments: false, manage_runners: false, manage_secrets: false },
+    viewer: { read: true, write: false, delete: false, manage_members: false, manage_project: false,
+      author_automation: false, run_automation: false, run_protected_environments: false, manage_runners: false, manage_secrets: false }
   };
+
+  it('the expected table names exactly the actions in ACTIONS (no action without a test)', () => {
+    for (const role of ROLES) {
+      expect(Object.keys(EXPECTED[role]).sort()).toEqual([...ACTIONS].sort());
+    }
+  });
 
   const cases = [];
   for (const role of Object.keys(EXPECTED)) {
