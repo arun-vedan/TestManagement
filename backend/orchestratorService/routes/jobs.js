@@ -4,8 +4,8 @@ const { createJobControllers } = require('../controllers/jobs');
 // Every route: keycloak.protect() → requireProjectScope() → authorize(action),
 // as the runner routes (GV-04). Queueing and cancelling need run_automation
 // (AM-06): contributors and up.
-function createJobsRouter({ protect, scope, authorizeFn, Job, nextSequence, auditFn, clients, now }) {
-  const c = createJobControllers({ Job, nextSequence, auditFn, clients, now });
+function createJobsRouter({ protect, scope, authorizeFn, Job, EnvironmentSettings, nextSequence, auditFn, clients, now }) {
+  const c = createJobControllers({ Job, EnvironmentSettings, nextSequence, auditFn, clients, now });
   const router = express.Router();
 
   router

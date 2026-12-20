@@ -111,6 +111,7 @@ app.use(
     scope: requireProjectScope,
     authorizeFn: authorize,
     Job,
+    EnvironmentSettings,
     nextSequence: () => getNextSequence(Job.db, 'job'),
     auditFn: audit,
     clients
@@ -130,7 +131,10 @@ app.use(
   })
 );
 
-app.use(AGENT_PATH, createAgentRouter({ requireRunner: createRequireRunner({ Runner }), Job }));
+app.use(
+  AGENT_PATH,
+  createAgentRouter({ requireRunner: createRequireRunner({ Runner }), Job, EnvironmentSettings, crypto: { decryptSecret } })
+);
 
 app.use(errorHandler);
 

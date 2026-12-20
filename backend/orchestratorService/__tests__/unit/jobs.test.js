@@ -7,14 +7,23 @@ const express = require('express');
 const request = require('supertest');
 const { errorHandler, roleCan } = require('@srckube/service-core');
 const Job = require('../../models/job');
+const EnvironmentSettings = require('../../models/environmentSettings');
 const { createJobsRouter } = require('../../routes/jobs');
 const { memoryStore } = require('../../../shared/test-utils/memoryStore');
 const { loginJob, loginElements, loginSpec } = require('../../testHelpers/fixtures');
 const { DownstreamError } = require('../../lib/clients');
 
+// AM-16: releaseService knows two environments in project 7.
+const STAGING = '65a1b2c3d4e5f60718293a4b';
+const PROD = '65a1b2c3d4e5f60718293a4c';
+const ENVIRONMENTS = {
+  [STAGING]: { id: STAGING, name: 'Staging', url: 'https://staging.example' },
+  [PROD]: { id: PROD, name: 'Prod', url: 'https://prod.example' }
+};
+
 // Stand-ins for automationService and objectRepo: TC-1 has versions 1 and 2
 // of the login test; the object repository holds the four login elements.
-function fakeClients({ versions = { 'TC-1': { 1: loginSpec(), 2: loginSpec() } }, elements = loginElements(), down = null } = {}) {
+function fakeClients({ versions = { 'TC-1': { 1: loginSpec(), 2: loginSpec() } }, elements = loginElements(), down = null, environments = ENVIRONMENTS } = {}) {
   const calls = [];
   return {
     calls,
@@ -26,6 +35,11 @@ function fakeClients({ versions = { 'TC-1': { 1: loginSpec(), 2: loginSpec() } }
       const n = version === undefined ? Math.max(...Object.keys(all).map(Number)) : version;
       return all[n] ? { version: n, spec: all[n] } : null;
     },
+    async getEnvironment(req, id) {
+      calls.push(['getEnvironment', id]);
+      if (down === 'releaseService') throw new DownstreamError('releaseService', 502);
+      return environments[id] || null;
+    },
     async resolveElements(req, application, names) {
       calls.push(['resolveElements', application, names]);
       if (down === 'objectRepoService') throw new DownstreamError('objectRepoService', 502);
@@ -35,7 +49,7 @@ function fakeClients({ versions = { 'TC-1': { 1: loginSpec(), 2: loginSpec() } }
   };
 }
 
-function buildApp({ projectId = 7, role = 'admin', store = memoryStore(Job), now, clients = fakeClients() } = {}) {
+function buildApp({ projectId = 7, role = 'admin', store = memoryStore(Job), now, clients = fakeClients(), settings = memoryStore(EnvironmentSettings) } = {}) {
   const order = [];
   const audits = [];
   let seq = store.docs.length;
@@ -56,6 +70,7 @@ function buildApp({ projectId = 7, role = 'admin', store = memoryStore(Job), now
       next();
     },
     Job: store,
+    EnvironmentSettings: settings,
     nextSequence: async () => ++seq,
     auditFn: async (req, details) => void audits.push(details),
     clients,
@@ -443,5 +458,87 @@ describe('POST /api/v1/jobs/:jobId/cancel', () => {
     const store = memoryStore(Job);
     await queue(buildApp({ projectId: 8, store }).app);
     expect((await request(buildApp({ projectId: 7, store }).app).post('/api/v1/jobs/JOB-1/cancel')).status).toBe(404);
+  });
+});
+
+describe('queueing against an environment (AM-16, EX-03)', () => {
+  const settingsWith = async (doc) => {
+    const settings = memoryStore(EnvironmentSettings);
+    await settings.create({ projectId: 7, rev: 1, ...doc });
+    return settings;
+  };
+  const sealed = (name) => ({ name, value: 'enc:v1:t1:aaa:bbb:ccc', updatedAt: new Date(), updatedBy: 'u' });
+  const withoutEnv = () => {
+    const body = loginJob();
+    delete body.env;
+    return body;
+  };
+
+  test('env comes from the environment: baseUrl from its URL, then its variables', async () => {
+    const settings = await settingsWith({ environmentId: STAGING, variables: [{ name: 'region', value: 'eu' }] });
+    const { app, store } = buildApp({ settings });
+    const resp = await queue(app, { ...withoutEnv(), environmentId: STAGING, env: [{ name: 'extra', value: 'x' }] });
+    expect(resp.status).toBe(201);
+    expect(resp.body.data).toMatchObject({ environmentId: STAGING, environmentName: 'Staging' });
+    expect(store.docs[0].toJSON().env).toEqual([
+      { name: 'baseUrl', value: 'https://staging.example' },
+      { name: 'region', value: 'eu' },
+      { name: 'extra', value: 'x' }
+    ]);
+  });
+
+  test('an environment with no settings still gives baseUrl', async () => {
+    const { app } = buildApp();
+    const resp = await queue(app, { ...withoutEnv(), environmentId: STAGING });
+    expect(resp.status).toBe(201);
+    expect(resp.body.data.env).toEqual([{ name: 'baseUrl', value: 'https://staging.example' }]);
+  });
+
+  test('the body cannot override a name the environment defines (its secrets would follow)', async () => {
+    const settings = await settingsWith({ environmentId: STAGING, variables: [{ name: 'region', value: 'eu' }] });
+    const { app, store } = buildApp({ settings });
+    const resp = await queue(app, { ...withoutEnv(), environmentId: STAGING, env: [{ name: 'baseUrl', value: 'https://evil.example' }] });
+    expect(resp.status).toBe(400);
+    expect(resp.body.error).toMatch(/baseUrl.*Staging/);
+    expect((await queue(app, { ...withoutEnv(), environmentId: STAGING, env: [{ name: 'region', value: 'us' }] })).status).toBe(400);
+    expect(store.docs).toHaveLength(0);
+  });
+
+  test('a protected environment needs run_protected_environments: contributor 403, manager 201', async () => {
+    const settings = await settingsWith({ environmentId: PROD, protected: true });
+    const refused = await queue(buildApp({ role: 'contributor', settings }).app, { ...withoutEnv(), environmentId: PROD });
+    expect(refused.status).toBe(403);
+    expect(refused.body.error).toBe('Prod is protected: running against it needs run_protected_environments');
+    expect((await queue(buildApp({ role: 'manager', settings }).app, { ...withoutEnv(), environmentId: PROD })).status).toBe(201);
+  });
+
+  test('secretNames: the secrets the spec uses that the environment holds; no value is stored', async () => {
+    const settings = await settingsWith({ environmentId: STAGING, secrets: [sealed('loginPassword'), sealed('unused')] });
+    const { app, store } = buildApp({ settings });
+    const resp = await queue(app, { ...withoutEnv(), environmentId: STAGING });
+    expect(resp.body.data.secretNames).toEqual(['loginPassword']);
+    expect(JSON.stringify(store.docs[0].toJSON())).not.toContain('enc:v1');
+  });
+
+  test('a stored test can be queued against an environment too', async () => {
+    const { app } = buildApp();
+    const resp = await queue(app, { testCaseId: 'TC-1', environmentId: STAGING, data: [{ name: 'email', value: 'ann@example.com' }] });
+    expect(resp.status).toBe(201);
+    expect(resp.body.data).toMatchObject({ testCaseId: 'TC-1', environmentId: STAGING });
+  });
+
+  test('an unknown or malformed environment is 404; releaseService down is 502', async () => {
+    const { app } = buildApp();
+    expect((await queue(app, { ...withoutEnv(), environmentId: '65a1b2c3d4e5f60718293a4d' })).status).toBe(404);
+    expect((await queue(app, { ...withoutEnv(), environmentId: 'staging' })).status).toBe(404);
+    expect((await queue(buildApp({ clients: fakeClients({ down: 'releaseService' }) }).app, { ...withoutEnv(), environmentId: STAGING })).status).toBe(502);
+  });
+
+  test('without an environment nothing changes: secretNames is empty', async () => {
+    const { app } = buildApp();
+    const resp = await queue(app);
+    expect(resp.status).toBe(201);
+    expect(resp.body.data.secretNames).toEqual([]);
+    expect(resp.body.data.environmentId).toBeUndefined();
   });
 });

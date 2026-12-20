@@ -55,6 +55,12 @@ const jobSchema = new mongoose.Schema(
     // jobs queued with an inline spec.
     testCaseId: { type: String },
     automationVersion: { type: Number },
+    // AM-16: the environment the job runs against, when one was picked, and
+    // the names of its secrets the spec uses. Never a secret value: the runner
+    // fetches those while the job runs.
+    environmentId: { type: String },
+    environmentName: { type: String },
+    secretNames: { type: [String], default: [] },
     // Derived on create, never taken from a request body (EX-07).
     requiredCapabilities: { type: [String], default: [] },
     runnerId: { type: String, default: null },

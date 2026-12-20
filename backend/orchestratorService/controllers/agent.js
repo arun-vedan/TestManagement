@@ -6,6 +6,7 @@
 
 const { ErrorResponse, asyncHandler } = require('@srckube/service-core');
 const { expireStale } = require('../lib/stale');
+const { secretContext } = require('../lib/environmentSettings');
 
 // Stored as lists (names contain dots); the agent gets maps keyed by name.
 const toMap = (list, key) => Object.fromEntries(list.map((x) => [x.name, x[key]]));
@@ -45,7 +46,7 @@ function evidenceProblem(evidence) {
   return ok ? null : 'each evidence item needs kind screenshot, a name, a contentType and bytes';
 }
 
-function createAgentControllers({ Job, pollMs = 250, maxWaitMs = 25000, now = () => new Date() }) {
+function createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs = 250, maxWaitMs = 25000, now = () => new Date() }) {
   const notRunning = (jobId) => new ErrorResponse(`${jobId} is not running on this runner`, 409);
   const owned = (req) => ({ projectId: req.runner.projectId, jobId: req.params.jobId, runnerId: req.runner.runnerId, status: 'running' });
 
@@ -101,10 +102,10 @@ function createAgentControllers({ Job, pollMs = 250, maxWaitMs = 25000, now = ()
         return undefined;
       }
       if (job) {
-        const { jobId, spec, elements, env, data, browser } = job.toJSON();
+        const { jobId, spec, elements, env, data, browser, secretNames } = job.toJSON();
         return res.status(200).json({
           success: true,
-          data: { jobId, spec, elements: toMap(elements, 'locators'), env: toMap(env, 'value'), data: toMap(data, 'value'), browser }
+          data: { jobId, spec, elements: toMap(elements, 'locators'), env: toMap(env, 'value'), data: toMap(data, 'value'), browser, secretNames: secretNames || [] }
         });
       }
       const left = deadline - Date.now();
@@ -155,7 +156,32 @@ function createAgentControllers({ Job, pollMs = 250, maxWaitMs = 25000, now = ()
     res.status(200).json({ success: true, data: job });
   });
 
-  return { heartbeat, claim, reportStep, complete };
+  // AM-16: the job's environment secrets, for the runner running it, now.
+  // Decrypted from the current settings on every call and written nowhere; a
+  // secret deleted since queueing is simply absent. Any other caller gets the
+  // same 409 as the step routes, so it learns nothing about the job.
+  const secrets = asyncHandler(async (req, res, next) => {
+    if (!JOB_ID_RE.test(req.params.jobId)) return next(notRunning(req.params.jobId));
+    const job = await Job.findOne(owned(req));
+    if (!job) return next(notRunning(req.params.jobId));
+    const names = Array.from(job.secretNames || []);
+    if (!job.environmentId || names.length === 0) return res.status(200).json({ success: true, data: { secrets: [] } });
+    const settings = await EnvironmentSettings.findOne({ projectId: req.runner.projectId, environmentId: job.environmentId });
+    const out = [];
+    for (const name of names) {
+      const stored = settings && Array.from(settings.secrets).find((s) => s.name === name);
+      if (!stored) continue;
+      try {
+        out.push({ name, value: crypto.decryptSecret(stored.value, secretContext(req.runner.projectId, job.environmentId, name)) });
+      } catch (err) {
+        return next(new ErrorResponse(`The secret ${name} could not be opened`, 500));
+      }
+    }
+    res.set('Cache-Control', 'no-store');
+    res.status(200).json({ success: true, data: { secrets: out } });
+  });
+
+  return { heartbeat, claim, reportStep, complete, secrets };
 }
 
 module.exports = { createAgentControllers };

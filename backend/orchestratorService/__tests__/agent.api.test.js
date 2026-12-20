@@ -63,7 +63,7 @@ describe('orchestratorService agent protocol (live)', () => {
 
     const claimed = await client.post('/api/v1/agent/jobs/claim', { waitMs: 2000 }, agent());
     expect(claimed.status).toBe(200);
-    expect(claimed.data.data).toEqual({ jobId, spec: loginJob().spec, ...loginClaim(), browser: 'chromium' });
+    expect(claimed.data.data).toEqual({ jobId, spec: loginJob().spec, ...loginClaim(), browser: 'chromium', secretNames: [] });
 
     const reported = await client.post(
       `/api/v1/agent/jobs/${jobId}/steps`,

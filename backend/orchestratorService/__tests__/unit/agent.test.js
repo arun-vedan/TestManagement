@@ -3,12 +3,17 @@
 // in an in-memory store; the live suite (../agent.api.test.js) covers the
 // same routes through Kong.
 
+process.env.CREDENTIAL_KEYS = `t1:${Buffer.alloc(32, 9).toString('base64')}`;
+process.env.CREDENTIAL_ACTIVE_KEY_ID = 't1';
+
 const crypto = require('crypto');
 const express = require('express');
 const request = require('supertest');
-const { errorHandler } = require('@srckube/service-core');
+const { errorHandler, encryptSecret, decryptSecret } = require('@srckube/service-core');
 const Job = require('../../models/job');
 const Runner = require('../../models/runner');
+const EnvironmentSettings = require('../../models/environmentSettings');
+const { secretContext } = require('../../lib/environmentSettings');
 const { createRequireRunner } = require('../../middleware/requireRunner');
 const { createAgentRouter } = require('../../routes/agent');
 const { memoryStore } = require('../../../shared/test-utils/memoryStore');
@@ -51,14 +56,15 @@ async function addJob(jobs, { projectId = 7, browser = 'chromium', queuedAt = ne
 function buildApp({ now } = {}) {
   const runners = memoryStore(Runner);
   const jobs = memoryStore(Job);
+  const settings = memoryStore(EnvironmentSettings);
   const app = express();
   app.use(express.json());
   app.use(
     '/api/v1/agent',
-    createAgentRouter({ requireRunner: createRequireRunner({ Runner: runners }), Job: jobs, Runner: runners, pollMs: 5, maxWaitMs: 200, now })
+    createAgentRouter({ requireRunner: createRequireRunner({ Runner: runners }), Job: jobs, Runner: runners, EnvironmentSettings: settings, crypto: { decryptSecret }, pollMs: 5, maxWaitMs: 200, now })
   );
   app.use(errorHandler);
-  return { app, runners, jobs };
+  return { app, runners, jobs, settings };
 }
 
 const as = (token) => ({ 'X-Runner-Token': token });
@@ -124,7 +130,8 @@ describe('POST /jobs/claim', () => {
       elements: loginClaim().elements,
       env: loginClaim().env,
       data: loginClaim().data,
-      browser: 'chromium'
+      browser: 'chromium',
+      secretNames: []
     });
     expect(jobs.docs[0]).toMatchObject({ status: 'running', runnerId: runner.runnerId });
     expect(jobs.docs[0].startedAt).toBeInstanceOf(Date);
@@ -323,5 +330,75 @@ describe('step reports and completion', () => {
     clock = new Date('2026-12-19T10:06:00Z');
     await claim(ctx.app, token); // any claim sweeps stale jobs
     expect((await request(ctx.app).post(`/api/v1/agent/jobs/${job.jobId}/steps`).set(as(token)).send(step(0))).status).toBe(409);
+  });
+});
+
+describe('the job’s environment secrets (AM-16)', () => {
+  const ENV_ID = '65a1b2c3d4e5f60718293a4b';
+  const seal = (projectId, name, value) => ({ name, value: encryptSecret(value, secretContext(projectId, ENV_ID, name)), updatedAt: new Date(), updatedBy: 'u' });
+  const secretsOf = (app, token, jobId) => request(app).post(`/api/v1/agent/jobs/${jobId}/secrets`).set(as(token)).send({});
+
+  async function setup() {
+    const ctx = buildApp();
+    await ctx.settings.create({ projectId: 7, environmentId: ENV_ID, rev: 1, secrets: [seal(7, 'loginPassword', 'pa<ss'), seal(7, 'other', 'x')] });
+    const me = await addRunner(ctx.runners);
+    const job = await addJob(ctx.jobs, { environmentId: ENV_ID, environmentName: 'Staging', secretNames: ['loginPassword'] });
+    return { ...ctx, me, job };
+  }
+
+  test('claim tells the agent which secrets to fetch', async () => {
+    const { app, me } = await setup();
+    const resp = await claim(app, me.token);
+    expect(resp.body.data.secretNames).toEqual(['loginPassword']);
+  });
+
+  test('the runner running the job gets exactly the names it needs, decrypted', async () => {
+    const { app, me, job } = await setup();
+    await claim(app, me.token);
+    const resp = await secretsOf(app, me.token, job.jobId);
+    expect(resp.status).toBe(200);
+    expect(resp.body.data.secrets).toEqual([{ name: 'loginPassword', value: 'pa<ss' }]);
+  });
+
+  test('a queued job, another runner’s job, another project’s runner and a finished job are all 409', async () => {
+    const { app, runners, me, job } = await setup();
+    expect((await secretsOf(app, me.token, job.jobId)).status).toBe(409);
+    const other = await addRunner(runners);
+    const stranger = await addRunner(runners, { projectId: 8 });
+    await claim(app, me.token);
+    expect((await secretsOf(app, other.token, job.jobId)).status).toBe(409);
+    expect((await secretsOf(app, stranger.token, job.jobId)).status).toBe(409);
+    await request(app).post(`/api/v1/agent/jobs/${job.jobId}/complete`).set(as(me.token)).send({ status: 'passed' });
+    const after = await secretsOf(app, me.token, job.jobId);
+    expect(after.status).toBe(409);
+    expect(after.text).not.toContain('pa<ss');
+  });
+
+  test('a secret deleted since queueing is left out', async () => {
+    const { app, settings, me, job } = await setup();
+    await claim(app, me.token);
+    await settings.findOneAndUpdate({ projectId: 7, environmentId: ENV_ID }, { secrets: [] });
+    expect((await secretsOf(app, me.token, job.jobId)).body.data.secrets).toEqual([]);
+  });
+
+  test('a job with no environment has nothing to fetch', async () => {
+    const { app, runners, jobs } = buildApp();
+    const me = await addRunner(runners);
+    const job = await addJob(jobs);
+    await claim(app, me.token);
+    const resp = await secretsOf(app, me.token, job.jobId);
+    expect(resp.status).toBe(200);
+    expect(resp.body.data.secrets).toEqual([]);
+  });
+
+  test('a value that cannot be opened is a 500 naming the secret, never a value', async () => {
+    const { app, settings, me, job } = await setup();
+    await claim(app, me.token);
+    const wrong = { name: 'loginPassword', value: encryptSecret('pa<ss', 'some:other:context'), updatedAt: new Date(), updatedBy: 'u' };
+    await settings.findOneAndUpdate({ projectId: 7, environmentId: ENV_ID }, { secrets: [wrong] });
+    const resp = await secretsOf(app, me.token, job.jobId);
+    expect(resp.status).toBe(500);
+    expect(resp.body.error).toBe('The secret loginPassword could not be opened');
+    expect(resp.text).not.toContain('pa<ss');
   });
 });
