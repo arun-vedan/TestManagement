@@ -10,6 +10,8 @@ export interface ClaimedJob {
   env: Record<string, string>;
   data: Record<string, string>;
   browser: 'chromium' | 'firefox' | 'webkit';
+  /** AM-16: the job's environment secrets the spec uses; fetch them with jobSecrets. */
+  secretNames?: string[];
 }
 
 export interface StepReport {
@@ -76,6 +78,12 @@ export class OrchestratorClient {
   async reportStep(jobId: string, step: StepReport): Promise<{ cancel: boolean }> {
     const resp = await this.post<{ cancel: boolean }>(`/api/v1/agent/jobs/${encodeURIComponent(jobId)}/steps`, step);
     return { cancel: Boolean(resp.data && resp.data.cancel) };
+  }
+
+  /** AM-16: the values of the job's environment secrets, while this runner runs it. */
+  async jobSecrets(jobId: string): Promise<Record<string, string>> {
+    const resp = await this.post<{ secrets: Array<{ name: string; value: string }> }>(`/api/v1/agent/jobs/${encodeURIComponent(jobId)}/secrets`, {});
+    return Object.fromEntries((resp.data?.secrets || []).map((s) => [s.name, s.value]));
   }
 
   async complete(jobId: string, completion: Completion): Promise<void> {

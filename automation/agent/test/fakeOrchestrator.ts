@@ -21,6 +21,9 @@ export class FakeOrchestrator {
   cancelAfterStep: number | null = null;
   claimFailures = 0;
   rejectToken = false;
+  /** AM-16: what POST /jobs/:jobId/secrets answers, per job. */
+  jobSecrets: Record<string, Array<{ name: string; value: string }>> = {};
+  secretsFailure = false;
   /** Called with each step report before it is answered. */
   onStep: ((body: any) => void) | null = null;
   url = '';
@@ -50,6 +53,10 @@ export class FakeOrchestrator {
       if (this.onStep) this.onStep(req.body);
       const cancel = this.cancelAfterStep !== null && req.body.index >= this.cancelAfterStep;
       res.json({ success: true, data: { cancel } });
+    });
+    app.post('/api/v1/agent/jobs/:jobId/secrets', (req, res) => {
+      if (this.secretsFailure) return res.status(500).json({ success: false, error: 'boom' });
+      res.json({ success: true, data: { secrets: this.jobSecrets[req.params.jobId] || [] } });
     });
     app.post('/api/v1/agent/jobs/:jobId/complete', (req, res) => {
       this.completed[req.params.jobId] = req.body;

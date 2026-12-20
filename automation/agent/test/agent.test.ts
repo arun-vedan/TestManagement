@@ -76,6 +76,42 @@ afterEach(async () => {
   fs.rmSync(outputDir, { recursive: true, force: true });
 });
 
+describe('environment secrets (AM-16)', () => {
+  const fetches = () => orch.calls.filter((c) => c.path.endsWith('/secrets'));
+
+  test('a secret the environment holds is fetched for the job and used, with no local value', async () => {
+    orch.jobs.push(job('JOB-1', { secretNames: ['loginPassword'] }));
+    orch.jobSecrets['JOB-1'] = [{ name: 'loginPassword', value: PASSWORD }];
+    expect(await runAgent(options({ secrets: envSecrets({}) }))).toBe(0);
+    expect(orch.completed['JOB-1'].status).toBe('passed');
+    expect(fetches()).toHaveLength(1);
+    expect(orch.steps('JOB-1')[2].summary).toBe('Fill Login.Password with ••••');
+    expect(JSON.stringify(orch.calls)).not.toContain(PASSWORD);
+    expect(lines.join('\n')).not.toContain(PASSWORD);
+  });
+
+  test('the environment’s value wins over a local one', async () => {
+    orch.jobs.push(job('JOB-1', { secretNames: ['loginPassword'] }));
+    orch.jobSecrets['JOB-1'] = [{ name: 'loginPassword', value: PASSWORD }];
+    await runAgent(options({ secrets: envSecrets({ SRCKUBE_SECRET_LOGINPASSWORD: 'wrong-local' }) }));
+    expect(orch.completed['JOB-1'].status).toBe('passed');
+  });
+
+  test('nothing is fetched when the job names no secrets', async () => {
+    orch.jobs.push(job('JOB-1'));
+    await runAgent(options());
+    expect(fetches()).toHaveLength(0);
+  });
+
+  test('a failed fetch completes the job as error, before any step and without a local fallback', async () => {
+    orch.jobs.push(job('JOB-1', { secretNames: ['loginPassword'] }));
+    orch.secretsFailure = true;
+    await runAgent(options());
+    expect(orch.completed['JOB-1']).toMatchObject({ status: 'error', error: { kind: 'error', message: "Could not fetch the environment's secrets" } });
+    expect(orch.steps('JOB-1')).toHaveLength(0);
+  });
+});
+
 describe('runAgent', () => {
   test('runs a claimed job, reports 5 steps, then completes passed', async () => {
     orch.jobs.push(job('JOB-1'));

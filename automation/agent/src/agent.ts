@@ -3,12 +3,14 @@
 //
 // Everything that leaves this machine (step reports, the completion, log
 // lines) has already been masked by the interpreter: secrets are resolved
-// here, from this machine's environment, and never sent anywhere (GV-02).
+// here, from the job's environment (fetched for that job, AM-16) or this
+// machine's, and never sent anywhere (GV-02).
 
 import fs from 'fs';
 import path from 'path';
 import { runSpec, staticElements, RunResult, WebEngine, Locator } from '@srckube/automation-engine';
 import { ClaimedJob, Completion, OrchestratorClient, TokenRejectedError } from './client';
+import { layeredSecrets } from './secrets';
 
 export interface AgentOptions {
   client: OrchestratorClient;
@@ -60,14 +62,39 @@ function completionOf(result: RunResult, stopped: boolean): Completion {
   return { status: result.status, evidence: evidenceOf(result) };
 }
 
+const NO_SECRETS: Completion['error'] = { kind: 'error', message: "Could not fetch the environment's secrets" };
+
+async function completeOrLog(job: ClaimedJob, o: AgentOptions, completion: Completion): Promise<void> {
+  try {
+    await o.client.complete(job.jobId, completion);
+  } catch (err) {
+    if (err instanceof TokenRejectedError) throw err;
+    o.log(`${job.jobId} could not be completed: ${(err as Error).message}`);
+  }
+}
+
 async function runJob(job: ClaimedJob, o: AgentOptions): Promise<void> {
   o.log(`${job.jobId} claimed`);
   const started = Date.now();
+  // AM-16: a job run against an environment brings that environment's
+  // secrets. They live only in this closure. A failed fetch ends the job:
+  // falling back to a local value meant for another environment is worse.
+  let fetched: Record<string, string> = {};
+  if (job.secretNames && job.secretNames.length > 0) {
+    try {
+      fetched = await o.client.jobSecrets(job.jobId);
+    } catch (err) {
+      if (err instanceof TokenRejectedError) throw err;
+      o.log(`${job.jobId} error: ${NO_SECRETS!.message}`);
+      await completeOrLog(job, o, { status: 'error', error: NO_SECRETS, evidence: [] });
+      return;
+    }
+  }
   let stopAsked = false;
   const result = await runSpec(job.spec, {
     engine: o.engineFactory(),
     elements: staticElements(job.elements as Record<string, Locator[]>),
-    context: { env: job.env, data: job.data, vars: {}, secrets: o.secrets },
+    context: { env: job.env, data: job.data, vars: {}, secrets: layeredSecrets(fetched, o.secrets) },
     session: { browser: job.browser, headless: !o.headed, outputDir: path.join(o.outputDir, job.jobId) },
     onStep: async (record) => {
       const { status, durationMs, error } = record.result;
@@ -90,12 +117,7 @@ async function runJob(job: ClaimedJob, o: AgentOptions): Promise<void> {
   // The interpreter ignores a cancel on the last step, so a stop asked for
   // then still leaves a finished run: report what actually happened.
   const completion = completionOf(result, stopAsked && result.status === 'cancelled');
-  try {
-    await o.client.complete(job.jobId, completion);
-  } catch (err) {
-    if (err instanceof TokenRejectedError) throw err;
-    o.log(`${job.jobId} could not be completed: ${(err as Error).message}`);
-  }
+  await completeOrLog(job, o, completion);
   o.log(`${job.jobId} ${completion.status} in ${Date.now() - started} ms${completion.error ? `: ${completion.error.message}` : ''}`);
 }
 
