@@ -7,7 +7,10 @@ const EVENT_STREAMS = {
   EXECUTION_COMPLETED: 'execution-completed',
   // requirementService + testRepoService -> a lifecycle status transition
   // (updateRequirementStatus / updateTestCaseStatus).
-  STATUS_CHANGED: 'status-changed'
+  STATUS_CHANGED: 'status-changed',
+  // RS-01: orchestratorService -> a finished stored-test job, consumed by
+  // testPlanExecutionService, which writes it into a run (lib/results.js).
+  AUTOMATION_RESULT: 'automation-result'
 };
 
 module.exports = { EVENT_STREAMS };

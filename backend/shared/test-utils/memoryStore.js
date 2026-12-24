@@ -1,6 +1,6 @@
 // An in-memory stand-in for a mongoose model, holding real documents so
 // schema validation, defaults and toJSON are the production ones. It supports
-// the query shapes the orchestrator uses: equality, $lt, $in, $ne, and on
+// the query shapes the orchestrator uses: equality, $lt, $in, $ne, $exists, and on
 // arrays $not/$elemMatch/$nin; sort, limit, select; findOneAndUpdate with
 // plain fields (as $set), $push and a sort option; updateMany.
 // Each write is synchronous between its check and its change, as one Mongo
@@ -17,6 +17,7 @@ function valueMatches(actual, expected) {
       if (op === '$lt') return actual != null && actual < v;
       if (op === '$in') return v.includes(actual);
       if (op === '$ne') return actual !== v;
+      if (op === '$exists') return (actual !== undefined) === Boolean(v);
       if (op === '$nin') return !v.includes(actual);
       if (op === '$not') return !valueMatches(actual, v);
       if (op === '$elemMatch') return Array.isArray(actual) && actual.some((el) => valueMatches(el, v));

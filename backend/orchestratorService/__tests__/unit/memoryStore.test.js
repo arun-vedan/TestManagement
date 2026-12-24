@@ -45,3 +45,11 @@ test('findOne honours sort, as Mongo does: the latest version first', async () =
   expect((await store.findOne({ key: 'TC-1' }).sort({ version: -1 })).version).toBe(3);
   expect(await store.findOne({ key: 'nope' }).sort({ version: -1 })).toBeNull();
 });
+
+test('$exists matches on whether a field is set', async () => {
+  const store = memoryStore(Thing);
+  await store.create({ projectId: 1, key: 'TC-1' });
+  await store.create({ projectId: 1 });
+  expect((await store.find({ key: { $exists: true } })).map((d) => d.key)).toEqual(['TC-1']);
+  expect(await store.find({ key: { $exists: false } })).toHaveLength(1);
+});
