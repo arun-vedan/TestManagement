@@ -11,6 +11,9 @@
 // the environment's baseUrl and variables, a protected environment needs
 // run_protected_environments, and the job records which of the environment's
 // secrets the spec uses, never their values.
+//
+// A stored test may also name testExecutionId (RS-01): an existing run whose
+// row for that test case its result fills once it finishes.
 
 const { ErrorResponse, asyncHandler, roleCan } = require('@srckube/service-core');
 const { validateSpec } = require('@srckube/automation-spec');
@@ -21,6 +24,7 @@ const { ENVIRONMENT_ID_RE } = require('../lib/environmentSettings');
 
 const JOB_ID_RE = /^JOB-[0-9]+$/;
 const TC_RE = /^TC-[0-9]+$/;
+const OBJECT_ID_RE = /^[a-f0-9]{24}$/i;
 const WEB_KEYWORDS = ['open', 'click', 'fill', 'select', 'press', 'expect'];
 const STRATEGIES = ['role', 'testId', 'label', 'text', 'css', 'xpath'];
 const BROWSERS = ['chromium', 'firefox', 'webkit'];
@@ -89,7 +93,10 @@ function createJobControllers({ Job, EnvironmentSettings, nextSequence, auditFn,
         }
         elements = resolved.elements;
       }
-      return { spec: stored.spec, elements, testCaseId, automationVersion: stored.version };
+      // RS-01: the summary only labels the result's run row, so a failure to
+      // read it never stops the queue.
+      const testCaseSummary = await clients.getTestCaseSummary(req, testCaseId).catch(() => null);
+      return { spec: stored.spec, elements, testCaseId, automationVersion: stored.version, ...(testCaseSummary ? { testCaseSummary } : {}) };
     } catch (err) {
       if (err instanceof DownstreamError) return new ErrorResponse(err.message, err.status);
       throw err;
@@ -129,11 +136,40 @@ function createJobControllers({ Job, EnvironmentSettings, nextSequence, auditFn,
     }
     const held = new Set(settings ? Array.from(settings.secrets, (s) => s.name) : []);
     const secretNames = [...specRequirements(spec).secrets].filter((n) => held.has(n));
-    return { id: environmentId, name: environment.name, env, secretNames, protectedAtQueue: Boolean(settings && settings.protected) };
+    return {
+      id: environmentId,
+      numericId: environment.numericId,
+      name: environment.name,
+      env,
+      secretNames,
+      protectedAtQueue: Boolean(settings && settings.protected)
+    };
+  }
+
+  // RS-01: a run named for the result must exist in the project, read with the
+  // caller's token, and already hold this test case's row (iteration 0).
+  // Returns { id, name } or an ErrorResponse.
+  async function intoRun(req, runId, testCaseId) {
+    if (typeof runId !== 'string' || !OBJECT_ID_RE.test(runId)) return new ErrorResponse('Run not found', 404);
+    let run;
+    try {
+      run = await clients.getRun(req, runId);
+    } catch (err) {
+      if (err instanceof DownstreamError) return new ErrorResponse(err.message, err.status);
+      throw err;
+    }
+    if (!run) return new ErrorResponse('Run not found', 404);
+    if (!run.rows.some((r) => r.testCaseId === testCaseId && r.iterationIndex === 0)) {
+      return new ErrorResponse(`${run.name} has no row for ${testCaseId}`, 400);
+    }
+    return { id: run.id, name: run.name };
   }
 
   const create = asyncHandler(async (req, res, next) => {
     const body = req.body || {};
+    if (body.testExecutionId !== undefined && body.testCaseId === undefined) {
+      return next(new ErrorResponse('testExecutionId needs a stored test (testCaseId)', 400));
+    }
     let source = { spec: body.spec, elements: body.elements };
     if (body.testCaseId !== undefined) {
       if (body.spec !== undefined) return next(new ErrorResponse('Send either spec or testCaseId, not both', 400));
@@ -150,6 +186,11 @@ function createJobControllers({ Job, EnvironmentSettings, nextSequence, auditFn,
     if (body.environmentId !== undefined) {
       environment = await fromEnvironment(req, body.environmentId, body.env, spec);
       if (environment instanceof ErrorResponse) return next(environment);
+    }
+    let run = null;
+    if (body.testExecutionId !== undefined) {
+      run = await intoRun(req, body.testExecutionId, source.testCaseId);
+      if (run instanceof ErrorResponse) return next(run);
     }
     const bodyEnv = body.env === undefined ? [] : body.env;
     const job = {
@@ -176,6 +217,9 @@ function createJobControllers({ Job, EnvironmentSettings, nextSequence, auditFn,
       status: 'queued',
       requiredCapabilities: ['engine:playwright', `browser:${job.browser}`],
       ...(source.testCaseId ? { testCaseId: source.testCaseId, automationVersion: source.automationVersion } : {}),
+      ...(source.testCaseSummary ? { testCaseSummary: source.testCaseSummary } : {}),
+      ...(run ? { testExecutionId: run.id, runName: run.name } : {}),
+      ...(environment && Number.isInteger(environment.numericId) ? { environmentNumericId: environment.numericId } : {}),
       ...(environment
         ? { environmentId: environment.id, environmentName: environment.name, secretNames: environment.secretNames, protectedAtQueue: environment.protectedAtQueue }
         : {}),

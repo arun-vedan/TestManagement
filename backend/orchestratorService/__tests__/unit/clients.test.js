@@ -81,3 +81,47 @@ describe('getEnvironment (AM-16)', () => {
     await expect(createClients({ request: async () => { throw httpError(500); }, env: withRelease }).getEnvironment(req, ENV_ID)).rejects.toMatchObject({ service: 'releaseService', status: 502 });
   });
 });
+
+describe('getEnvironment numeric id (RS-01)', () => {
+  test('also returns releaseService’s numeric id, which runs reference', async () => {
+    const ENV_ID = '65a1b2c3d4e5f60718293a4b';
+    const request = async () => ({ status: 200, data: { data: { _id: ENV_ID, id: 4, name: 'Staging', url: '' } } });
+    expect(await createClients({ request, env: { releaseService: 'releaseservice:3000' } }).getEnvironment(req, ENV_ID)).toEqual({ id: ENV_ID, numericId: 4, name: 'Staging', url: '' });
+  });
+});
+
+describe('getRun (RS-01)', () => {
+  const RUN_ID = '65a1b2c3d4e5f60718293a50';
+  const withExec = { testPlanExecutionService: 'testplanexecutionservice:3000' };
+
+  test('reads the run with the caller token and lists its rows', async () => {
+    const run = { _id: RUN_ID, TestExecutionId: 'Run-9', TestCases: [{ TestCaseId: 'TC-1' }, { TestCaseId: 'TC-2', iterationIndex: 1 }] };
+    const { calls, request } = fakeRequest(() => ({ status: 200, data: { data: run } }));
+    expect(await createClients({ request, env: withExec }).getRun(req, RUN_ID)).toEqual({
+      id: RUN_ID,
+      name: 'Run-9',
+      rows: [{ testCaseId: 'TC-1', iterationIndex: 0 }, { testCaseId: 'TC-2', iterationIndex: 1 }]
+    });
+    expect(calls[0]).toMatchObject({ method: 'get', url: `http://testplanexecutionservice:3000/api/v1/testexecution/${RUN_ID}`, headers: { Authorization: 'Bearer user-token', 'x-project-id': '7' } });
+  });
+
+  test('404 is null; unreachable is 502', async () => {
+    expect(await createClients({ request: async () => { throw httpError(404); }, env: withExec }).getRun(req, RUN_ID)).toBeNull();
+    await expect(createClients({ request: async () => { throw httpError(503); }, env: withExec }).getRun(req, RUN_ID)).rejects.toMatchObject({ service: 'testPlanExecutionService', status: 502 });
+  });
+});
+
+describe('getTestCaseSummary (RS-01)', () => {
+  const withRepo = { testRepoService: 'testreposervice:3000' };
+
+  test('looks the test case up by its id, with the caller token', async () => {
+    const { calls, request } = fakeRequest(() => ({ status: 200, data: { data: [{ TestCaseId: 'TC-1', TestCaseSummary: 'Log in' }] } }));
+    expect(await createClients({ request, env: withRepo }).getTestCaseSummary(req, 'TC-1')).toBe('Log in');
+    expect(calls[0]).toMatchObject({ method: 'get', url: 'http://testreposervice:3000/api/v1/testrepo', params: { TestCaseId: 'TC-1', select: 'TestCaseId,TestCaseSummary' } });
+  });
+
+  test('no match is null', async () => {
+    const request = async () => ({ status: 200, data: { data: [] } });
+    expect(await createClients({ request, env: withRepo }).getTestCaseSummary(req, 'TC-1')).toBeNull();
+  });
+});

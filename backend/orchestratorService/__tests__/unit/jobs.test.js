@@ -25,10 +25,25 @@ const ENVIRONMENTS = {
 
 // Stand-ins for automationService and objectRepo: TC-1 has versions 1 and 2
 // of the login test; the object repository holds the four login elements.
-function fakeClients({ versions = { 'TC-1': { 1: loginSpec(), 2: loginSpec() } }, elements = loginElements(), down = null, environments = ENVIRONMENTS } = {}) {
+// RS-01: testPlanExecutionService holds Run-9, which has a row for TC-1;
+// testRepoService knows TC-1's summary.
+const RUN_ID = '65a1b2c3d4e5f60718293a50';
+const RUNS = { [RUN_ID]: { id: RUN_ID, name: 'Run-9', rows: [{ testCaseId: 'TC-1', iterationIndex: 0 }, { testCaseId: 'TC-5', iterationIndex: 0 }] } };
+
+function fakeClients({ versions = { 'TC-1': { 1: loginSpec(), 2: loginSpec() } }, elements = loginElements(), down = null, environments = ENVIRONMENTS, runs = RUNS, summaries = { 'TC-1': 'Log in' } } = {}) {
   const calls = [];
   return {
     calls,
+    async getRun(req, id) {
+      calls.push(['getRun', id]);
+      if (down === 'testPlanExecutionService') throw new DownstreamError('testPlanExecutionService', 502);
+      return runs[id] || null;
+    },
+    async getTestCaseSummary(req, testCaseId) {
+      calls.push(['getTestCaseSummary', testCaseId]);
+      if (down === 'testRepoService') throw new DownstreamError('testRepoService', 502);
+      return summaries[testCaseId] || null;
+    },
     async getTestVersion(req, testCaseId, version) {
       calls.push(['getTestVersion', req.projectScope.projectId, testCaseId, version]);
       if (down === 'automationService') throw new DownstreamError('automationService', 502);
@@ -285,7 +300,8 @@ describe('POST /api/v1/jobs — queue a stored test', () => {
     expect(resp.body.data.elements).toEqual(loginElements());
     expect(clients.calls).toEqual([
       ['getTestVersion', 7, 'TC-1', undefined],
-      ['resolveElements', 'login-fixture', ['Login.Email', 'Login.Password', 'Login.SignIn', 'Home.Banner']]
+      ['resolveElements', 'login-fixture', ['Login.Email', 'Login.Password', 'Login.SignIn', 'Home.Banner']],
+      ['getTestCaseSummary', 'TC-1']
     ]);
   });
 
@@ -563,5 +579,68 @@ describe('queueing against an environment (AM-16, EX-03)', () => {
     expect(resp.status).toBe(201);
     expect(resp.body.data.secretNames).toEqual([]);
     expect(resp.body.data.environmentId).toBeUndefined();
+  });
+});
+
+describe('where a stored test’s result goes (RS-01)', () => {
+  const stored = (over = {}) => ({
+    testCaseId: 'TC-1',
+    env: [{ name: 'baseUrl', value: 'http://localhost:4100' }],
+    data: [{ name: 'email', value: 'ann@example.com' }],
+    ...over
+  });
+
+  test('records the test case summary for the run row', async () => {
+    const resp = await queue(buildApp().app, stored());
+    expect(resp.status).toBe(201);
+    expect(resp.body.data.testCaseSummary).toBe('Log in');
+  });
+
+  test('a summary lookup that fails does not stop the queue', async () => {
+    const resp = await queue(buildApp({ clients: fakeClients({ down: 'testRepoService' }) }).app, stored());
+    expect(resp.status).toBe(201);
+    expect(resp.body.data.testCaseSummary).toBeUndefined();
+  });
+
+  test('a named run is checked and recorded', async () => {
+    const { app, clients } = buildApp();
+    const resp = await queue(app, stored({ testExecutionId: RUN_ID }));
+    expect(resp.status).toBe(201);
+    expect(resp.body.data).toMatchObject({ testExecutionId: RUN_ID, runName: 'Run-9' });
+    expect(clients.calls).toContainEqual(['getRun', RUN_ID]);
+  });
+
+  test('a run needs a stored test', async () => {
+    const resp = await queue(buildApp().app, { ...loginJob(), testExecutionId: RUN_ID });
+    expect(resp.status).toBe(400);
+    expect(resp.body.error).toBe('testExecutionId needs a stored test (testCaseId)');
+  });
+
+  test.each([['not an id', 'Run-9'], ['unknown', '65a1b2c3d4e5f60718293a99']])('a run that is %s is 404', async (_, id) => {
+    const { app, store } = buildApp();
+    const resp = await queue(app, stored({ testExecutionId: id }));
+    expect(resp.status).toBe(404);
+    expect(resp.body.error).toBe('Run not found');
+    expect(store.docs).toHaveLength(0);
+  });
+
+  test('a run without a row for the test case is refused', async () => {
+    const runs = { [RUN_ID]: { id: RUN_ID, name: 'Run-9', rows: [{ testCaseId: 'TC-5', iterationIndex: 0 }, { testCaseId: 'TC-1', iterationIndex: 1 }] } };
+    const resp = await queue(buildApp({ clients: fakeClients({ runs }) }).app, stored({ testExecutionId: RUN_ID }));
+    expect(resp.status).toBe(400);
+    expect(resp.body.error).toBe('Run-9 has no row for TC-1');
+  });
+
+  test('an unreachable testPlanExecutionService is 502', async () => {
+    const resp = await queue(buildApp({ clients: fakeClients({ down: 'testPlanExecutionService' }) }).app, stored({ testExecutionId: RUN_ID }));
+    expect(resp.status).toBe(502);
+  });
+
+  test('the environment’s numeric id is kept for the run', async () => {
+    const environments = { [STAGING]: { ...ENVIRONMENTS[STAGING], numericId: 4 } };
+    const { env, ...rest } = stored();
+    const resp = await queue(buildApp({ clients: fakeClients({ environments }) }).app, { ...rest, environmentId: STAGING });
+    expect(resp.status).toBe(201);
+    expect(resp.body.data.environmentNumericId).toBe(4);
   });
 });

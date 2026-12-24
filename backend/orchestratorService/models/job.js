@@ -55,6 +55,14 @@ const jobSchema = new mongoose.Schema(
     // jobs queued with an inline spec.
     testCaseId: { type: String },
     automationVersion: { type: Number },
+    // RS-01: where a stored test's result goes. testExecutionId names an
+    // existing run (testPlanExecutionService's _id) whose row for this test
+    // case the result fills; without it the result gets a run of its own.
+    // The summary and the environment's numeric id are for that run row.
+    testCaseSummary: { type: String },
+    testExecutionId: { type: String },
+    runName: { type: String },
+    environmentNumericId: { type: Number },
     // AM-16: the environment the job runs against, when one was picked, and
     // the names of its secrets the spec uses. Never a secret value: the runner
     // fetches those while the job runs.

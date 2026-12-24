@@ -1,5 +1,6 @@
 // Calls from the orchestrator to automationService and objectRepo when a
-// stored test is queued, and to releaseService for a run's environment.
+// stored test is queued, to releaseService for a run's environment, and to
+// testPlanExecutionService and testRepoService for where its result goes (RS-01).
 // Each forwards the caller's own Authorization and project, so scope and permissions apply in the called service exactly as
 // they would to the caller. (automationService/lib/clients.js has the same
 // shape for its own calls.)
@@ -71,8 +72,36 @@ function createClients({ request = requestWithRetry, env = process.env } = {}) {
         { notFoundIsNull: true }
       );
       if (!resp) return null;
-      const { _id, name, url } = resp.data.data;
-      return { id: String(_id), name, url: url || '' };
+      const { _id, id: numericId, name, url } = resp.data.data;
+      return { id: String(_id), ...(Number.isInteger(numericId) ? { numericId } : {}), name, url: url || '' };
+    },
+
+    /** RS-01: { id, name, rows: [{ testCaseId, iterationIndex }] } of a run in the caller's project, or null. */
+    async getRun(req, runId) {
+      const resp = await call(
+        'testPlanExecutionService',
+        { method: 'get', path: `/api/v1/testexecution/${encodeURIComponent(runId)}`, headers: forwardHeaders(req) },
+        { notFoundIsNull: true }
+      );
+      if (!resp) return null;
+      const run = resp.data.data;
+      return {
+        id: String(run._id),
+        name: run.TestExecutionId,
+        rows: (run.TestCases || []).map((tc) => ({ testCaseId: tc.TestCaseId, iterationIndex: tc.iterationIndex ?? 0 }))
+      };
+    },
+
+    /** RS-01: the test case's summary, for the run row, or null. */
+    async getTestCaseSummary(req, testCaseId) {
+      const resp = await call('testRepoService', {
+        method: 'get',
+        path: '/api/v1/testrepo',
+        params: { TestCaseId: testCaseId, select: 'TestCaseId,TestCaseSummary' },
+        headers: forwardHeaders(req)
+      });
+      const match = (resp.data.data || []).find((tc) => tc.TestCaseId === testCaseId);
+      return match && typeof match.TestCaseSummary === 'string' ? match.TestCaseSummary : null;
     }
   };
 }
