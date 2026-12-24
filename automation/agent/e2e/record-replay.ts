@@ -27,6 +27,7 @@ import { PlaywrightEngine } from '@srckube/automation-engine';
 import { runAgent } from '../src/agent';
 import { OrchestratorClient, Completion } from '../src/client';
 import { envSecrets } from '../src/secrets';
+import { automationRuns } from './automationRuns';
 import { RecordingSession } from '../src/record/session';
 import { httpApi } from '../src/record/command';
 import { saveRecording, startState } from '../src/record/save';
@@ -168,6 +169,11 @@ async function main(): Promise<number> {
     for (const m of marks) console.log(`  run | ${m}`);
     check(exit === 0 && ran.status === 'passed' && ran.steps.length === 6 && ran.automationVersion === 1, `${ran.jobId} replayed the recording: ${ran.status}`, { status: ran.status, error: ran.error });
     check(!JSON.stringify(ran).includes(PASSWORD), 'the job record holds no password');
+    const { runs: made } = await automationRuns(raw, [ran.jobId]);
+    for (const r of made) cleanups.push(() => raw.delete(`/api/v1/testexecution/${r._id}`));
+    const row = made[0] && made[0].TestCases[0];
+    check(Boolean(row) && row.TestCaseId === testCaseId && row.TestStatus === 'Pass', `${ran.jobId}'s result reached a run: ${row ? row.TestStatus : 'none'}`, made);
+    check(!JSON.stringify(made).includes(PASSWORD), 'the run holds no password');
   } finally {
     for (const undo of cleanups.reverse()) await undo().catch(() => undefined);
     await app.close();

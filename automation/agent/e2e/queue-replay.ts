@@ -30,6 +30,7 @@ import { PlaywrightEngine } from '@srckube/automation-engine';
 import { runAgent } from '../src/agent';
 import { OrchestratorClient, Completion } from '../src/client';
 import { envSecrets } from '../src/secrets';
+import { automationRuns } from './automationRuns';
 import { startLoginApp } from '../../engine/fixtures/login-app/server';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { getServiceToken } = require('../../../backend/shared/test-utils/getServiceToken');
@@ -203,6 +204,16 @@ async function main(): Promise<number> {
       const j = (await api.get(`/api/v1/jobs/${cancelledId}`)).data.data;
       const ok = j.status === 'cancelled' && j.steps.length >= 1 && j.steps.length < 5;
       console.log(`cancel check: ${cancelledId} ${j.status} after ${j.steps.length} of 5 steps ${ok ? '✓' : '✗'}`);
+      if (!ok) failures += 1;
+    }
+    if (stored) {
+      // RS-01: every finished stored-test job's result reaches a run of its own.
+      const finished = cancelledId ? [...jobIds, cancelledId] : jobIds;
+      const { runs: made, missing } = await automationRuns(api, finished);
+      for (const r of made) cleanups.push(() => api.delete(`/api/v1/testexecution/${r._id}`));
+      const passes = made.filter((r) => r.TestCases[0] && r.TestCases[0].TestStatus === 'Pass').length;
+      const ok = missing.length === 0 && made.length === finished.length && passes === jobIds.length;
+      console.log(`results: ${made.length}/${finished.length} jobs recorded in runs (${passes} Pass) ${ok ? '✓' : '✗'}${missing.length ? ` missing ${missing.join(', ')}` : ''}`);
       if (!ok) failures += 1;
     }
     if (log.join('\n').includes(password) || log.join('\n').includes(runnerToken)) {
