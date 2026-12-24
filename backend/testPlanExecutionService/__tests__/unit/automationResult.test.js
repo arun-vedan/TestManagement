@@ -1,6 +1,6 @@
 // RS-01 / RS-02: how a finished automated job becomes a run's row. Pure
 // functions, no database: the consumer that saves them is proven live.
-const { toAutomationRow, shouldApply, validateEvent, STATUS_MAP } = require('../../lib/automationResult');
+const { toAutomationRow, rowUpdate, shouldApply, validateEvent, stripAutomationFields, isPermanent, PermanentResultError, STATUS_MAP, AUTOMATION_ROW_FIELDS } = require('../../lib/automationResult');
 
 const event = (extra = {}) => ({
   jobId: 'JOB-7',
@@ -27,7 +27,7 @@ const event = (extra = {}) => ({
 
 describe('toAutomationRow', () => {
   test('maps job statuses onto the run vocabulary', () => {
-    expect(STATUS_MAP).toEqual({ passed: 'Pass', failed: 'Fail', error: 'Blocked', cancelled: 'No Run' });
+    expect(STATUS_MAP).toEqual({ passed: 'Pass', failed: 'Fail', error: 'Blocked' });
     for (const [status, expected] of Object.entries(STATUS_MAP)) expect(toAutomationRow(event({ status })).TestStatus).toBe(expected);
   });
 
@@ -93,4 +93,52 @@ describe('validateEvent', () => {
   });
   test('an unknown status is refused', () => expect(validateEvent(event({ status: 'queued' }))).toMatch(/status/));
   test('a named run must be an id', () => expect(validateEvent(event({ testExecutionId: 'Run-3' }))).toMatch(/testExecutionId/));
+});
+
+describe('rowUpdate: filling a named row again (review: stale fields)', () => {
+  test('names every automation field, clearing what this result does not carry', () => {
+    const update = rowUpdate(event({ status: 'passed', error: undefined, environmentName: undefined }));
+    for (const field of AUTOMATION_ROW_FIELDS) expect(Object.prototype.hasOwnProperty.call(update, field)).toBe(true);
+    expect(update.errorMessage).toBeUndefined();
+    expect(update.environmentName).toBeUndefined();
+    expect(update.TestStatus).toBe('Pass');
+  });
+
+  test('never touches the row identity or its manual steps', () => {
+    const update = rowUpdate(event());
+    expect(update).not.toHaveProperty('TestCaseId');
+    expect(update).not.toHaveProperty('iterationIndex');
+    expect(update).not.toHaveProperty('TestSteps');
+  });
+});
+
+describe('cancelled jobs (review: Cancel must not change coverage)', () => {
+  test('a cancelled event is refused: cancelled jobs record nothing', () => {
+    expect(validateEvent(event({ status: 'cancelled' }))).toMatch(/status/);
+  });
+});
+
+describe('stripAutomationFields: only the automation stream writes them', () => {
+  test('removes run- and row-level automation fields from a client body', () => {
+    const body = {
+      assignedTo: 'u',
+      source: 'automation',
+      automationJobId: 'JOB-9',
+      TestCases: [{ TestCaseId: 'TC-1', TestStatus: 'Pass', automationJobId: 'JOB-9', automationSteps: [], finishedAt: '2030-01-01', runnerId: 'R', evidence: [] }]
+    };
+    expect(stripAutomationFields(body)).toEqual({ assignedTo: 'u', TestCases: [{ TestCaseId: 'TC-1', TestStatus: 'Pass' }] });
+  });
+
+  test('leaves ordinary bodies and non-list TestCases alone', () => {
+    expect(stripAutomationFields({ assignedTo: 'u', source: 'ui' })).toEqual({ assignedTo: 'u', source: 'ui' });
+    expect(stripAutomationFields({ TestCases: 'x' })).toEqual({ TestCases: 'x' });
+    expect(stripAutomationFields(undefined)).toBeUndefined();
+  });
+});
+
+describe('isPermanent: which failures go to the dead-letter stream', () => {
+  test('a refused event or a missing run is permanent; anything else is retried', () => {
+    expect(isPermanent(new PermanentResultError('Run gone'))).toBe(true);
+    expect(isPermanent(Object.assign(new Error('connection reset'), { name: 'MongoNetworkError' }))).toBe(false);
+  });
 });

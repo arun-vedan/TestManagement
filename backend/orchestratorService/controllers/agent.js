@@ -149,8 +149,10 @@ function createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs = 250
         lastReportAt: at,
         ...(body.error ? { error: { kind: body.error.kind, message: body.error.message } } : {}),
         evidence: (body.evidence || []).map(({ kind, name, contentType, bytes }) => ({ kind, name, contentType, bytes })),
-        // RS-01: a stored test's result goes to its run through the outbox.
-        ...(current.testCaseId ? { resultState: 'pending' } : {})
+        // RS-01: a stored test's result goes to its run through the outbox. A
+        // cancelled one does not: the person stopped it, and a No Run would
+        // replace the case's last real verdict. Its steps stay on the job.
+        ...(current.testCaseId && status !== 'cancelled' ? { resultState: 'pending' } : {})
       },
       { new: true }
     );

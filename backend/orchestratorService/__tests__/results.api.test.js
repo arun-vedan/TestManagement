@@ -126,12 +126,30 @@ describe('automated results land on test cases (RS-01, live)', () => {
     expect(row.automationSteps[1]).toMatchObject({ status: 'failed', errorMessage: 'Home.Banner is not visible' });
   });
 
-  it('a running job that is cancelled is No Run, keeping the steps that ran', async () => {
+  it('a running job that is cancelled records nothing; its steps stay on the job', async () => {
     const job = await run({ steps: 1, cancelAfter: 0 });
     expect(job.status).toBe('cancelled');
-    const [execution] = await runOf(job.jobId);
-    expect(execution.TestCases[0].TestStatus).toBe('No Run');
-    expect(execution.TestCases[0].automationSteps).toHaveLength(1);
+    expect(job.resultState).toBeUndefined();
+    expect(job.steps).toHaveLength(1);
+    await sleep(1500);
+    expect((await fx.owner.get(`/api/v1/testexecution?automationJobId=${job.jobId}`)).data.data).toEqual([]);
+  });
+
+  it('a client cannot plant automation fields on a run', async () => {
+    const forged = await fx.owner.post('/api/v1/testexecution', {
+      source: 'automation',
+      automationJobId: 'JOB-999999999',
+      TestCases: [{ TestCaseId: testCaseId, TestStatus: 'No Run', automationJobId: 'JOB-999999999', finishedAt: '2099-01-01T00:00:00Z' }]
+    });
+    expect(forged.status).toBe(201);
+    runIds.push(forged.data.data._id);
+    expect(forged.data.data.source).toBe('ui');
+    expect(forged.data.data.automationJobId).toBeUndefined();
+    expect(forged.data.data.TestCases[0].automationJobId).toBeUndefined();
+    expect(forged.data.data.TestCases[0].finishedAt).toBeUndefined();
+    const put = await fx.owner.put(`/api/v1/testexecution/${forged.data.data._id}`, { automationJobId: 'JOB-999999999', source: 'automation' });
+    expect(put.data.data.automationJobId).toBeUndefined();
+    expect(put.data.data.source).toBe('ui');
   });
 
   it('a job cancelled before it ran records nothing', async () => {
@@ -169,6 +187,20 @@ describe('automated results land on test cases (RS-01, live)', () => {
     expect(read.data.data.TestCases.find((tc) => tc.TestCaseId === 'TC-999999')).toMatchObject({ TestStatus: 'No Run' });
     expect(read.data.data.TestCases.find((tc) => tc.TestCaseId === 'TC-999999').automationJobId).toBeUndefined();
     expect((await fx.owner.get(`/api/v1/testexecution?automationJobId=${job.jobId}`)).data.data).toEqual([]);
+
+    // Filled again by a later failing job, then a passing one: no field of an
+    // earlier result lingers.
+    const failed = await run({ extra: { testExecutionId: runId }, failAt: 1 });
+    const passed = await run({ extra: { testExecutionId: runId } });
+    let last;
+    for (let i = 0; i < 60 && !(last && last.automationJobId === passed.jobId); i += 1) {
+      await sleep(500);
+      last = (await fx.owner.get(`/api/v1/testexecution/${runId}`)).data.data.TestCases.find((tc) => tc.TestCaseId === testCaseId);
+    }
+    expect(failed.status).toBe('failed');
+    expect(last).toMatchObject({ automationJobId: passed.jobId, TestStatus: 'Pass' });
+    expect(last.errorMessage).toBeUndefined();
+    expect(last.automationSteps.every((st) => st.status === 'passed')).toBe(true);
   });
 
   it('a result published twice still makes one run', async () => {

@@ -222,13 +222,15 @@ function decodeMessage(fields) {
   return raw;
 }
 
-async function ensureGroup(client, stream, group) {
+async function ensureGroup(client, stream, group, startId = '$') {
   try {
     // '$' -- new consumer groups only see events published after they were
     // created, matching normal broker semantics (no group retroactively
     // drains a backlog it didn't ask to see). MKSTREAM creates the stream
     // itself if this is the very first group/producer to touch it.
-    await client.xgroup('CREATE', stream, group, '$', 'MKSTREAM');
+    // RS-01: a consumer that must see every event passes startId '0', so an
+    // event published before its group first existed is still delivered.
+    await client.xgroup('CREATE', stream, group, startId, 'MKSTREAM');
   } catch (err) {
     if (!/BUSYGROUP/.test(err.message)) {
       throw err;
@@ -266,6 +268,20 @@ function subscribe(stream, group, handler, options = {}) {
   const consumerName = options.consumerName || `${group}-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
   const blockMs = options.blockMs || 5000;
   const batchSize = options.batchSize || 10;
+  // RS-01 -- opt-in guarantees for a consumer that must not lose messages.
+  // Every existing caller passes none of these and behaves exactly as before.
+  //   startId: where a NEW group starts reading ('$' default, '0' = from the start).
+  //   reclaimIdleMs: every reclaimIdleMs, take over (XAUTOCLAIM) messages any
+  //     consumer of the group read but never acked for at least that long -- a
+  //     consumer that crashed or restarted mid-message (consumer names are new
+  //     per process, so its pending entries would otherwise sit forever).
+  //   retryable(err): a handler error it returns true for is NOT dead-lettered
+  //     or acked; the message stays pending and is retried by the reclaim
+  //     above. Needs reclaimIdleMs. For transient failures (a Mongo blip),
+  //     which must not send a good message to the DLQ.
+  const startId = options.startId || '$';
+  const reclaimIdleMs = options.reclaimIdleMs || 0;
+  const retryable = typeof options.retryable === 'function' && reclaimIdleMs ? options.retryable : () => false;
 
   const uri = resolveRedisUri();
   if (!uri) {
@@ -287,7 +303,7 @@ function subscribe(stream, group, handler, options = {}) {
 
   let stopped = false;
 
-  const ready = ensureGroup(client, stream, group).catch((err) => {
+  const ready = ensureGroup(client, stream, group, startId).catch((err) => {
     logger.error('subscribe() failed to create/verify consumer group', {
       stream,
       group,
@@ -310,6 +326,15 @@ function subscribe(stream, group, handler, options = {}) {
       await handler(payload, { id, stream, group, consumerName });
       await ackSafely(id);
     } catch (err) {
+      if (retryable(err)) {
+        logger.warn('subscribe() handler failed with a retryable error; leaving the message pending', {
+          stream,
+          group,
+          id,
+          error: err.message
+        });
+        return;
+      }
       logger.error('subscribe() handler threw; routing message to dead-letter stream', {
         stream,
         group,
@@ -352,7 +377,20 @@ function subscribe(stream, group, handler, options = {}) {
     } catch (err) {
       return; // already logged in ensureGroup's catch above
     }
+    let lastReclaim = 0;
     while (!stopped) {
+      if (reclaimIdleMs && Date.now() - lastReclaim >= reclaimIdleMs) {
+        lastReclaim = Date.now();
+        try {
+          const [, claimed] = await client.xautoclaim(stream, group, consumerName, reclaimIdleMs, '0-0', 'COUNT', batchSize);
+          for (const [id, fields] of claimed || []) {
+            if (fields) await handleOne(id, fields);
+          }
+        } catch (err) {
+          if (stopped) return;
+          logger.error('subscribe() could not reclaim idle messages', { stream, group, error: err.message });
+        }
+      }
       let results;
       try {
         results = await client.xreadgroup(
@@ -362,7 +400,7 @@ function subscribe(stream, group, handler, options = {}) {
           'COUNT',
           batchSize,
           'BLOCK',
-          blockMs,
+          reclaimIdleMs ? Math.min(blockMs, reclaimIdleMs) : blockMs,
           'STREAMS',
           stream,
           '>'

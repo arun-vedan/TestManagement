@@ -71,13 +71,13 @@ npm test            # also runs the live suites, against Kong on :8000
 
 ## Results (RS-01, RS-02)
 
-A job queued from a stored test records its result in testPlanExecutionService once it finishes. Inline-spec jobs (editor dry runs) and jobs cancelled before they ran record nothing.
+A job queued from a stored test records its result in testPlanExecutionService once it finishes. Inline-spec jobs (editor dry runs) and cancelled jobs record nothing: a No Run would replace the case's last real verdict in coverage, and a cancelled job's steps stay on the job.
 - **Where:** the row for its test case in the run it named (`testExecutionId`), or else a new run of its own with `source: 'automation'`.
 - **What:**
-  - the status: passed → Pass, failed → Fail, error → Blocked, cancelled → No Run with the steps that ran;
+  - the status: passed → Pass, failed → Fail, error (including a runner that stopped reporting) → Blocked;
   - the duration, start and finish times, and the error;
   - each step's keyword, summary, status, duration and error;
   - the job, automation version, runner, browser and environment;
   - evidence names (there is no evidence store yet).
-- **How:** an outbox. A finished stored-test job is `resultState: 'pending'`. `lib/results.js` publishes it on the `automation-result` Redis stream right after completion and every 15 seconds, and marks it `published` once Redis accepts it. While Redis is down, results wait and `resultAttempts` counts the tries. testPlanExecutionService consumes the stream (group `testplanexecutionservice`) and ignores a job it has already written, so a repeat delivery is harmless.
+- **How:** an outbox. A finished stored-test job is `resultState: 'pending'`. `lib/results.js` publishes it on the `automation-result` Redis stream right after completion and every 15 seconds, and marks it `published` once Redis accepts it. While Redis is down, results wait and `resultAttempts` counts the tries. testPlanExecutionService consumes the stream (group `testplanexecutionservice`, read from the start of the stream). It reclaims messages a restarted consumer left unacked, retries transient failures, and dead-letters only events it can never write (a named run or row that has gone). It ignores a job it has already written, so a repeat delivery is harmless. Only the stream writes a run's `source` and automation fields: the client run routes strip them.
 - The event never carries env or data values. Step summaries are the ones the agent already masked.

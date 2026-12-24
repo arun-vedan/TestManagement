@@ -207,13 +207,19 @@ async function main(): Promise<number> {
       if (!ok) failures += 1;
     }
     if (stored) {
-      // RS-01: every finished stored-test job's result reaches a run of its own.
-      const finished = cancelledId ? [...jobIds, cancelledId] : jobIds;
-      const { runs: made, missing } = await automationRuns(api, finished);
+      // RS-01: every finished stored-test job's result reaches a run of its own;
+      // a cancelled job records nothing.
+      const { runs: made, missing } = await automationRuns(api, jobIds);
       for (const r of made) cleanups.push(() => api.delete(`/api/v1/testexecution/${r._id}`));
       const passes = made.filter((r) => r.TestCases[0] && r.TestCases[0].TestStatus === 'Pass').length;
-      const ok = missing.length === 0 && made.length === finished.length && passes === jobIds.length;
-      console.log(`results: ${made.length}/${finished.length} jobs recorded in runs (${passes} Pass) ${ok ? '✓' : '✗'}${missing.length ? ` missing ${missing.join(', ')}` : ''}`);
+      let cancelledRuns = 0;
+      if (cancelledId) {
+        const list = await api.get('/api/v1/testexecution', { params: { automationJobId: cancelledId } });
+        cancelledRuns = (list.data.data || []).length;
+        for (const r of list.data.data || []) cleanups.push(() => api.delete(`/api/v1/testexecution/${r._id}`));
+      }
+      const ok = missing.length === 0 && made.length === jobIds.length && passes === jobIds.length && cancelledRuns === 0;
+      console.log(`results: ${made.length}/${jobIds.length} jobs recorded in runs (${passes} Pass); the cancelled job made ${cancelledRuns} ${ok ? '✓' : '✗'}${missing.length ? ` missing ${missing.join(', ')}` : ''}`);
       if (!ok) failures += 1;
     }
     if (log.join('\n').includes(password) || log.join('\n').includes(runnerToken)) {

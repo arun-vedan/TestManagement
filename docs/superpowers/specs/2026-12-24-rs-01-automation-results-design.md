@@ -90,7 +90,7 @@ Today a finished job's result exists only in the orchestrator's job record. No r
 | passed | Pass |
 | failed | Fail |
 | error | Blocked (the test could not reach a verdict) |
-| cancelled | No Run, with the steps that ran |
+| cancelled | nothing is recorded (see the review changes below) |
 
 **The consumer** (`consumers/automationResult.js`):
 1. It checks the event's shape. A malformed event throws, and subscribe() sends it to the dead-letter stream.
@@ -129,3 +129,9 @@ Today a finished job's result exists only in the orchestrator's job record. No r
 
 ## Left to the builder
 File split, test names, the sweeper's start and stop wiring, and the wording of messages beyond those fixed above.
+
+## Changes after the whole-branch review (2026-12-24)
+- **Delivery survives consumer restarts and Mongo blips** (goal 3). The consumer's group starts at the beginning of the stream (`startId: '0'`), so an event published before the group first existed still counts. Messages a crashed or restarted consumer read but never acked are reclaimed after 30 s (XAUTOCLAIM). Only a permanent failure (a malformed event, or a named run or row that has gone) goes to the dead-letter stream. Any other failure stays pending and is retried. These are opt-in `subscribe()` options in service-core, so every other consumer is unchanged.
+- **The run index is per project**: `{ projectId, automationJobId }`, unique and partial, applying only to runs that have the field. A duplicate-key error counts as done only if the run is really there in that project; otherwise it is dead-lettered. The client create and update routes strip `source` (except 'ui') and every automation field, so no client can plant a job id to block a result.
+- **Filling a named row again sets every automation field.** Fields the new result lacks are cleared, so a passing result never keeps an earlier error.
+- **A cancelled job records nothing.** It used to be "cancelled → No Run". Coverage takes the latest run's status, so pressing Cancel would have replaced the case's last real verdict. The partial steps stay on the job (EX-06). A job that went stale is still Blocked.

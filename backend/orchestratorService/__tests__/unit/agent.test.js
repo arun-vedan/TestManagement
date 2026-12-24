@@ -439,11 +439,12 @@ describe('a finished stored test waits to be published (RS-01 outbox)', () => {
     expect(nudges).toEqual(['nudge']);
   });
 
-  test('a cancel that was running is recorded too, with its partial steps', async () => {
-    const { jobs, complete } = await claimedJob({ testCaseId: 'TC-1', automationVersion: 2 });
+  test('a job cancelled while running records nothing: a No Run would replace the case’s last verdict', async () => {
+    const { jobs, complete, nudges } = await claimedJob({ testCaseId: 'TC-1', automationVersion: 2 });
     jobs.docs[0].cancelRequested = true;
     expect((await complete({ status: 'passed' })).body.data.status).toBe('cancelled');
-    expect(jobs.docs[0].resultState).toBe('pending');
+    expect(jobs.docs[0].resultState).toBeUndefined();
+    expect(nudges).toEqual([]);
   });
 
   test('an inline job has no result to publish', async () => {

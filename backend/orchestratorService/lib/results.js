@@ -1,7 +1,7 @@
 // RS-01 / RS-02: the outbox for finished stored-test jobs.
 //
 // A stored-test job is marked resultState 'pending' when it finishes (agent
-// completion, including a cancel that was running, or stale expiry). This
+// completion or stale expiry). A cancelled job records nothing. This
 // publishes each pending job's result on the automation-result stream, where
 // testPlanExecutionService writes it into a run, and marks the job
 // 'published' once Redis has accepted it (XADD returned an id).

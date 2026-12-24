@@ -242,3 +242,69 @@ describe('subscribe() -- not configured', () => {
     expect(handler).not.toHaveBeenCalled();
   });
 });
+
+// RS-01 -- opt-in delivery guarantees for a consumer that must not lose
+// messages (testPlanExecutionService's automation-result consumer): see the
+// startId / reclaimIdleMs / retryable options in events.js.
+async function waitFor(check, ms = 10000) {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    // eslint-disable-next-line no-await-in-loop
+    if (await check()) return true;
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+}
+
+describe('subscribe() -- delivery guarantees (RS-01, opt-in)', () => {
+  test("startId '0': an event published before the group existed is still delivered", async () => {
+    const stream = uniqueStreamName('start0');
+    await events.publishEvent(stream, { n: 1 });
+    const seen = [];
+    const consumer = events.subscribe(stream, 'g', async (p) => void seen.push(p.n), { blockMs: 200, startId: '0' });
+    const ok = await waitFor(() => seen.length === 1);
+    await consumer.stop();
+    await raw.del(stream);
+    expect(ok).toBe(true);
+  }, 15000);
+
+  test('reclaimIdleMs: a message a dead consumer read but never acked is taken over and handled', async () => {
+    const stream = uniqueStreamName('reclaim');
+    await raw.xgroup('CREATE', stream, 'g', '$', 'MKSTREAM');
+    await events.publishEvent(stream, { n: 7 });
+    // A consumer that read the message and then died, without acking it.
+    await raw.xreadgroup('GROUP', 'g', 'dead-consumer', 'COUNT', 10, 'STREAMS', stream, '>');
+    const seen = [];
+    const consumer = events.subscribe(stream, 'g', async (p) => void seen.push(p.n), { blockMs: 200, reclaimIdleMs: 300 });
+    const ok = await waitFor(() => seen.length === 1);
+    const pending = await raw.xpending(stream, 'g');
+    await consumer.stop();
+    await raw.del(stream);
+    expect(ok).toBe(true);
+    expect(seen).toEqual([7]);
+    expect(pending[0]).toBe(0);
+  }, 15000);
+
+  test('retryable: a transient failure stays pending, is not dead-lettered, and succeeds on a later try', async () => {
+    const stream = uniqueStreamName('retry');
+    let calls = 0;
+    const consumer = events.subscribe(
+      stream,
+      'g',
+      async () => {
+        calls += 1;
+        if (calls === 1) throw Object.assign(new Error('mongo blip'), { transient: true });
+      },
+      { blockMs: 200, reclaimIdleMs: 300, retryable: (err) => Boolean(err.transient) }
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await events.publishEvent(stream, { n: 1 });
+    const ok = await waitFor(async () => calls >= 2 && (await raw.xpending(stream, 'g'))[0] === 0);
+    const dlq = await raw.xlen(events.dlqStreamName(stream));
+    await consumer.stop();
+    await raw.del(stream, events.dlqStreamName(stream));
+    expect(ok).toBe(true);
+    expect(dlq).toBe(0);
+  }, 15000);
+});

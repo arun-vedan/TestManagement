@@ -23,6 +23,7 @@ const {
 // the wrong project's test case) for any project other than the Default
 // one now that real multi-project data exists here too.
 const TestExecution = require('../models/TestExecution');
+const { stripAutomationFields } = require('../lib/automationResult');
 
 const logger = createLogger('testPlanExecutionService');
 
@@ -129,7 +130,9 @@ exports.getTestExecution = asyncHandler(async (req, res, next) => {
 exports.createTestExecution = asyncHandler(async (req, res, next) => {
   const user = req.kauth.grant.access_token.content;
   const username = user;
-  let reqdetails = req.body
+  // RS-01: source and the automation fields are written only by the
+  // automation-result stream, never by a client (lib/automationResult.js).
+  let reqdetails = stripAutomationFields(req.body)
   // The plan's "Create Execution" dialog can assign the run to someone
   // else; with no assignee given, the creator is assigned (the only
   // behaviour before, when any body value was silently overwritten).
@@ -158,7 +161,7 @@ exports.updateTestExecution = asyncHandler(async (req, res, next) => {
   // projectId is stripped from the incoming body so a caller can't
   // reassign an execution to a different project via the update payload
   // itself -- same rule as testRepoService's updateTestCase.
-  const reqBody = { ...req.body };
+  const reqBody = stripAutomationFields({ ...req.body });
   delete reqBody.projectId;
 
   const execution = await TestExecution.findOneAndUpdate(

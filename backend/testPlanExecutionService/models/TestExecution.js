@@ -286,9 +286,15 @@ const TestExecutionSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
-// RS-01: a redelivered automation-result event cannot create a second run.
-// Sparse, so every run without the field (all existing ones) is untouched.
-TestExecutionSchema.index({ automationJobId: 1 }, { unique: true, sparse: true });
+// RS-01: a redelivered automation-result event cannot create a second run in
+// a project. Scoped by project so no other project's run can collide with it,
+// and partial (only runs that have the field), so every existing run is
+// outside the index. Not `sparse`: a sparse compound index still holds every
+// run, because projectId is always present.
+TestExecutionSchema.index(
+  { projectId: 1, automationJobId: 1 },
+  { unique: true, partialFilterExpression: { automationJobId: { $type: 'string' } } }
+);
 
 TestExecutionSchema.pre("save", async function (next) {
   if (!this.isNew) {

@@ -6,9 +6,40 @@
 // data values, so nothing here can carry a secret.
 
 // error: the test could not reach a verdict (runner lost, browser failed), so
-// the case is Blocked rather than failed. cancelled keeps the steps that ran
-// (EX-06) under No Run.
-const STATUS_MAP = { passed: 'Pass', failed: 'Fail', error: 'Blocked', cancelled: 'No Run' };
+// the case is Blocked rather than failed. A cancelled job records nothing: the
+// person stopped it, and a No Run would replace the case's last real verdict
+// in coverage. Its partial steps stay on the job (EX-06).
+const STATUS_MAP = { passed: 'Pass', failed: 'Fail', error: 'Blocked' };
+
+// Every row field a result owns. Filling a named row again sets all of them,
+// clearing those the new result lacks, so no field of an older result lingers.
+const AUTOMATION_ROW_FIELDS = [
+  'TestStatus',
+  'automationJobId',
+  'automationVersion',
+  'runnerId',
+  'browser',
+  'environmentName',
+  'startedAt',
+  'finishedAt',
+  'durationMs',
+  'errorMessage',
+  'automationSteps',
+  'evidence',
+  'updatedBy'
+];
+// What a client body may never set: only the automation stream writes these.
+const RUN_LEVEL_FIELDS = ['source', 'automationJobId'];
+const CLIENT_FORBIDDEN_ROW_FIELDS = ['automationJobId', 'automationVersion', 'runnerId', 'browser', 'environmentName', 'finishedAt', 'automationSteps', 'evidence'];
+
+/** A failure that retrying cannot fix: the event goes to the dead-letter stream. */
+class PermanentResultError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'PermanentResultError';
+  }
+}
+const isPermanent = (err) => err instanceof PermanentResultError;
 
 const OBJECT_ID_RE = /^[a-f0-9]{24}$/i;
 
@@ -66,6 +97,29 @@ function toAutomationRow(event, { ownRun = false } = {}) {
   return row;
 }
 
+/** The full set of automation fields for an existing (named) row: absent ones become undefined, which unsets them. */
+function rowUpdate(event) {
+  const row = toAutomationRow(event);
+  return Object.fromEntries(AUTOMATION_ROW_FIELDS.map((f) => [f, row[f]]));
+}
+
+/** A client's run body without the fields only the automation stream may write. */
+function stripAutomationFields(body) {
+  if (!body || typeof body !== 'object') return body;
+  const out = { ...body };
+  if (out.source !== 'ui') delete out.source;
+  for (const f of RUN_LEVEL_FIELDS.filter((x) => x !== 'source')) delete out[f];
+  if (Array.isArray(out.TestCases)) {
+    out.TestCases = out.TestCases.map((tc) => {
+      if (!tc || typeof tc !== 'object') return tc;
+      const copy = { ...tc };
+      for (const f of CLIENT_FORBIDDEN_ROW_FIELDS) delete copy[f];
+      return copy;
+    });
+  }
+  return out;
+}
+
 /** Whether the event should be written over this row: never twice for one job, never older over newer. */
 function shouldApply(row, event) {
   if (row.automationJobId === event.jobId) return false;
@@ -73,4 +127,14 @@ function shouldApply(row, event) {
   return true;
 }
 
-module.exports = { STATUS_MAP, validateEvent, toAutomationRow, shouldApply };
+module.exports = {
+  STATUS_MAP,
+  AUTOMATION_ROW_FIELDS,
+  PermanentResultError,
+  isPermanent,
+  validateEvent,
+  toAutomationRow,
+  rowUpdate,
+  shouldApply,
+  stripAutomationFields
+};

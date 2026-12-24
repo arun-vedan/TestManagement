@@ -117,7 +117,17 @@ app.use(errorHandler);
 // runs (consumers/automationResult.js). A no-op without REDIS_URI.
 const TestExecution = require('./models/TestExecution');
 const { createAutomationResultHandler } = require('./consumers/automationResult');
-subscribe(EVENT_STREAMS.AUTOMATION_RESULT, 'testplanexecutionservice', createAutomationResultHandler({ TestExecution }));
+const { isPermanent } = require('./lib/automationResult');
+// No result may be lost: the group starts at the beginning of the stream (an
+// event published before it first existed still counts), messages a crashed
+// or restarted consumer left unacked are reclaimed after 30 s, and only a
+// permanent failure is dead-lettered -- a transient one stays pending and is
+// retried. The handler is idempotent by jobId, so a replay is harmless.
+subscribe(EVENT_STREAMS.AUTOMATION_RESULT, 'testplanexecutionservice', createAutomationResultHandler({ TestExecution }), {
+  startId: '0',
+  reclaimIdleMs: 30000,
+  retryable: (err) => !isPermanent(err)
+});
 
 const PORT = process.env.PORT || 3000;
 
