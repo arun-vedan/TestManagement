@@ -46,7 +46,7 @@ function evidenceProblem(evidence) {
   return ok ? null : 'each evidence item needs kind screenshot, a name, a contentType and bytes';
 }
 
-function createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs = 250, maxWaitMs = 25000, now = () => new Date() }) {
+function createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs = 250, maxWaitMs = 25000, now = () => new Date(), onFinished }) {
   const notRunning = (jobId) => new ErrorResponse(`${jobId} is not running on this runner`, 409);
   const owned = (req) => ({ projectId: req.runner.projectId, jobId: req.params.jobId, runnerId: req.runner.runnerId, status: 'running' });
 
@@ -148,11 +148,14 @@ function createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs = 250
         finishedAt: at,
         lastReportAt: at,
         ...(body.error ? { error: { kind: body.error.kind, message: body.error.message } } : {}),
-        evidence: (body.evidence || []).map(({ kind, name, contentType, bytes }) => ({ kind, name, contentType, bytes }))
+        evidence: (body.evidence || []).map(({ kind, name, contentType, bytes }) => ({ kind, name, contentType, bytes })),
+        // RS-01: a stored test's result goes to its run through the outbox.
+        ...(current.testCaseId ? { resultState: 'pending' } : {})
       },
       { new: true }
     );
     if (!job) return next(notRunning(req.params.jobId));
+    if (job.resultState === 'pending' && onFinished) onFinished();
     res.status(200).json({ success: true, data: job });
   });
 

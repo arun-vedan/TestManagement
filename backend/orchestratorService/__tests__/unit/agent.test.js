@@ -53,7 +53,7 @@ async function addJob(jobs, { projectId = 7, browser = 'chromium', queuedAt = ne
   });
 }
 
-function buildApp({ now } = {}) {
+function buildApp({ now, onFinished } = {}) {
   const runners = memoryStore(Runner);
   const jobs = memoryStore(Job);
   const settings = memoryStore(EnvironmentSettings);
@@ -61,7 +61,7 @@ function buildApp({ now } = {}) {
   app.use(express.json());
   app.use(
     '/api/v1/agent',
-    createAgentRouter({ requireRunner: createRequireRunner({ Runner: runners }), Job: jobs, Runner: runners, EnvironmentSettings: settings, crypto: { decryptSecret }, pollMs: 5, maxWaitMs: 200, now })
+    createAgentRouter({ requireRunner: createRequireRunner({ Runner: runners }), Job: jobs, Runner: runners, EnvironmentSettings: settings, crypto: { decryptSecret }, pollMs: 5, maxWaitMs: 200, now, onFinished })
   );
   app.use(errorHandler);
   return { app, runners, jobs, settings };
@@ -418,5 +418,48 @@ describe('the job’s environment secrets (AM-16)', () => {
     expect(resp.status).toBe(500);
     expect(resp.body.error).toBe('The secret loginPassword could not be opened');
     expect(resp.text).not.toContain('pa<ss');
+  });
+});
+
+describe('a finished stored test waits to be published (RS-01 outbox)', () => {
+  async function claimedJob(fields = {}) {
+    const nudges = [];
+    const ctx = buildApp({ onFinished: () => nudges.push('nudge') });
+    const r = await addRunner(ctx.runners);
+    const job = await addJob(ctx.jobs, fields);
+    await claim(ctx.app, r.token);
+    const complete = (body) => request(ctx.app).post(`/api/v1/agent/jobs/${job.jobId}/complete`).set(as(r.token)).send(body);
+    return { ...ctx, job, complete, nudges };
+  }
+
+  test('completing a stored-test job marks its result pending and nudges the publisher', async () => {
+    const { jobs, complete, nudges } = await claimedJob({ testCaseId: 'TC-1', automationVersion: 2 });
+    expect((await complete({ status: 'passed' })).status).toBe(200);
+    expect(jobs.docs[0].resultState).toBe('pending');
+    expect(nudges).toEqual(['nudge']);
+  });
+
+  test('a cancel that was running is recorded too, with its partial steps', async () => {
+    const { jobs, complete } = await claimedJob({ testCaseId: 'TC-1', automationVersion: 2 });
+    jobs.docs[0].cancelRequested = true;
+    expect((await complete({ status: 'passed' })).body.data.status).toBe('cancelled');
+    expect(jobs.docs[0].resultState).toBe('pending');
+  });
+
+  test('an inline job has no result to publish', async () => {
+    const { jobs, complete } = await claimedJob();
+    await complete({ status: 'passed' });
+    expect(jobs.docs[0].resultState).toBeUndefined();
+  });
+
+  test('a stored-test job that went stale is pending; an inline one is not', async () => {
+    let clock = new Date('2026-12-19T10:00:00Z');
+    const { app, runners, jobs } = buildApp({ now: () => clock });
+    const { token } = await addRunner(runners);
+    await addJob(jobs, { status: 'running', runnerId: 'RNR-x', lastReportAt: clock, testCaseId: 'TC-1', automationVersion: 1 });
+    await addJob(jobs, { status: 'running', runnerId: 'RNR-x', lastReportAt: clock });
+    clock = new Date('2026-12-19T10:06:00Z');
+    await claim(app, token);
+    expect(jobs.docs.map((d) => [d.status, d.resultState])).toEqual([['error', 'pending'], ['error', undefined]]);
   });
 });

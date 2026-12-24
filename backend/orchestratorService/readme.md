@@ -1,6 +1,6 @@
 # orchestratorService
 
-The automation orchestrator (AM-05, EX-05). It holds the runner registry, the job queue people use, and the protocol the local agent (`automation/agent`) uses to pull and run jobs. It also keeps each environment's run settings and sealed secrets (AM-16). Schedules come later. It is not deployed to production yet (owner decision, 2026-12-19).
+The automation orchestrator (AM-05, EX-05). It holds the runner registry, the job queue people use, and the protocol the local agent (`automation/agent`) uses to pull and run jobs. It also keeps each environment's run settings and sealed secrets (AM-16), and sends finished stored-test results to testPlanExecutionService's runs (RS-01). Schedules come later. It is not deployed to production yet (owner decision, 2026-12-19).
 
 ## For people (Keycloak): `keycloak.protect()` → `requireProjectScope()` → `authorize()`
 
@@ -11,7 +11,7 @@ The automation orchestrator (AM-05, EX-05). It holds the runner registry, the jo
 | `GET /api/v1/runners/:runnerId` | read | One runner, such as `RNR-3`; 404 outside the project. |
 | `DELETE /api/v1/runners/:runnerId` | manage_runners | Deregisters the runner, which revokes its token at once. |
 | `POST /api/v1/jobs` | run_automation | Queues a job: `{ spec, elements: [{ name, locators }], env: [{ name, value }], data: [{ name, value }], browser }`. The spec is validated (400 with field errors), and every element, env and data value it references must be present. `${secret.*}` needs no value on the job. Add `environmentId` to run against an environment (below). |
-| `POST /api/v1/jobs` (stored) | run_automation | Queues a stored test: `{ testCaseId, version?, environmentId?, env, data, browser }`. The spec (latest version unless `version` is given) comes from automationService and the current locators from objectRepo, asked with the caller's token; the job is a snapshot and records `testCaseId` and `automationVersion`. 404 when the case has no automated test; 400 when an element is missing from the object repository; 502 when either service cannot be reached. |
+| `POST /api/v1/jobs` (stored) | run_automation | Queues a stored test: `{ testCaseId, version?, environmentId?, env, data, browser }`. The spec (latest version unless `version` is given) comes from automationService and the current locators from objectRepo, asked with the caller's token; the job is a snapshot and records `testCaseId`, `automationVersion` and the test case's summary. Add `testExecutionId` (a run's id) to have the result fill that run's row for the test case: 404 when the run isn't in the project, 400 when it has no row for the case. 404 when the case has no automated test; 400 when an element is missing from the object repository; 502 when either service cannot be reached. |
 | `GET /api/v1/jobs` | read | The project's jobs, newest first; `?status=queued`. |
 | `GET /api/v1/jobs/:jobId` | read | One job with its step results. |
 | `POST /api/v1/jobs/:jobId/cancel` | run_automation | A queued job is cancelled now; a running one stops after its current step; a finished one is 409. |
@@ -36,7 +36,7 @@ Kong passes `/api/v1/agent` through with the jwt plugin's `anonymous` consumer (
 | `POST /api/v1/agent/jobs/:jobId/secrets` | AM-16: `{ secrets: [{ name, value }] }` for the job's `secretNames`, decrypted now. 409 unless the job is running on this runner. A secret deleted since queueing is left out. |
 | `POST /api/v1/agent/jobs/:jobId/complete` | `{ status, error?, evidence? }`. A job a user cancelled ends `cancelled` unless the agent reports `error`. |
 
-A running job with no report for 5 minutes becomes `error` ("The runner stopped reporting").
+A running job with no report for 5 minutes becomes `error` ("The runner stopped reporting"). A sweeper applies that rule every 15 seconds across all projects, as well as on every claim and read.
 
 Registering, deleting, queueing and cancelling are audited. Registering and deleting a runner need `manage_runners` (managers and admins). Queueing and cancelling need `run_automation` (contributors and up). Reads need `read`.
 
@@ -68,3 +68,16 @@ The database is `srckube-orchestrator`; the collections are `runners`, `jobs` an
 npm run test:unit   # no stack needed; this is what CI runs
 npm test            # also runs the live suites, against Kong on :8000
 ```
+
+## Results (RS-01, RS-02)
+
+A job queued from a stored test records its result in testPlanExecutionService once it finishes. Inline-spec jobs (editor dry runs) and jobs cancelled before they ran record nothing.
+- **Where:** the row for its test case in the run it named (`testExecutionId`), or else a new run of its own with `source: 'automation'`.
+- **What:**
+  - the status: passed → Pass, failed → Fail, error → Blocked, cancelled → No Run with the steps that ran;
+  - the duration, start and finish times, and the error;
+  - each step's keyword, summary, status, duration and error;
+  - the job, automation version, runner, browser and environment;
+  - evidence names (there is no evidence store yet).
+- **How:** an outbox. A finished stored-test job is `resultState: 'pending'`. `lib/results.js` publishes it on the `automation-result` Redis stream right after completion and every 15 seconds, and marks it `published` once Redis accepts it. While Redis is down, results wait and `resultAttempts` counts the tries. testPlanExecutionService consumes the stream (group `testplanexecutionservice`) and ignores a job it has already written, so a repeat delivery is harmless.
+- The event never carries env or data values. Step summaries are the ones the agent already masked.

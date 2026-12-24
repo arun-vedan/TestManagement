@@ -1,7 +1,8 @@
 // Automation orchestrator (AM-05, EX-05). The runner registry, the job queue
 // (/api/v1/jobs, for people) and the agent protocol (/api/v1/agent, for
 // runners), and each environment's run settings and sealed secrets
-// (/api/v1/run-environments, AM-16). Schedules come later.
+// (/api/v1/run-environments, AM-16). Finished stored-test jobs are published
+// to testPlanExecutionService's runs (RS-01, lib/results.js). Schedules come later.
 //
 // Wired the same way as automationService, in the same order: metrics and
 // /healthz before session and auth, then Keycloak, the shared security stack,
@@ -28,7 +29,9 @@ const {
   audit,
   getNextSequence,
   encryptSecret,
-  decryptSecret
+  decryptSecret,
+  publishEvent,
+  pingRedisUri
 } = require('@srckube/service-core');
 const connectDB = require('./config/db');
 const Runner = require('./models/runner');
@@ -45,6 +48,8 @@ const {
 const { createRequireRunner } = require('./middleware/requireRunner');
 const { unlessPath } = require('./lib/unlessPath');
 const { createClients } = require('./lib/clients');
+const { createResultPublisher } = require('./lib/results');
+const { expireStale } = require('./lib/stale');
 
 const clients = createClients();
 
@@ -65,7 +70,9 @@ app.use(metrics.requestMetricsMiddleware);
 
 // Unauthenticated, not routed through Kong for /metrics (see WP-061).
 app.get('/healthz', createHealthzHandler('orchestratorService', {
-  required: { mongo: () => pingMongoConnection(mongoose.connection) }
+  required: { mongo: () => pingMongoConnection(mongoose.connection) },
+  // Results wait in the outbox while Redis is down, so it is not required.
+  optional: { redis: () => pingRedisUri(process.env.REDIS_URI) }
 }));
 app.get('/metrics', metrics.metricsHandler);
 
@@ -131,9 +138,30 @@ app.use(
   })
 );
 
+// RS-01 / RS-02: finished stored-test jobs reach testPlanExecutionService's
+// runs through the automation-result stream. Published right after a
+// completion, and by this sweeper, which also finishes jobs whose runner went
+// quiet, in every project, so their results do not wait for someone to look.
+const results = createResultPublisher({ Job, publish: publishEvent });
+const SWEEP_MS = 15000;
+setInterval(async () => {
+  try {
+    await expireStale(Job, {}, new Date());
+  } catch (err) {
+    console.log(`Expiring stale jobs failed: ${err.message}`.red);
+  }
+  await results.nudge();
+}, SWEEP_MS).unref();
+
 app.use(
   AGENT_PATH,
-  createAgentRouter({ requireRunner: createRequireRunner({ Runner }), Job, EnvironmentSettings, crypto: { decryptSecret } })
+  createAgentRouter({
+    requireRunner: createRequireRunner({ Runner }),
+    Job,
+    EnvironmentSettings,
+    crypto: { decryptSecret },
+    onFinished: () => void results.nudge()
+  })
 );
 
 app.use(errorHandler);

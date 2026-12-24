@@ -973,8 +973,16 @@ services:
       start_period: 15s
     depends_on:
       - mongodb
+      - redis
     environment:
       MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/srckube-orchestrator?authSource=admin
+      # RS-01 — finished stored-test jobs are published on the automation-result
+      # stream (an outbox retries while Redis is down). A job may name a run,
+      # checked in testPlanExecutionService with the caller's token, and keeps
+      # its test case's summary from testRepoService for the run row.
+      REDIS_URI: ${REDIS_URI}
+      testPlanExecutionService: testplanexecutionservice:3000
+      testRepoService: testreposervice:3000
       # Runner registration and deregistration are audited (GV-03); audit() writes
       # to srckube-comments, like every other auditing service.
       # Queueing a stored test reads it from automationService and its locators

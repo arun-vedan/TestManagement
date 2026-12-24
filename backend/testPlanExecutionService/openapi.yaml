@@ -185,7 +185,7 @@ components:
         TestCases:
           type: array
           items: { $ref: '#/components/schemas/ExecutionTestCase' }
-        source: { type: string, enum: [ui, ci], description: Defaults to "ui"; "ci" only via POST /ingest. }
+        source: { type: string, enum: [ui, ci, automation], description: Defaults to "ui"; "ci" only via POST /ingest; "automation" only from a finished stored automated test (RS-01, the automation-result stream). }
         ciRunUrl: { type: string }
         createdBy: { type: string }
         updatedBy: { type: string }

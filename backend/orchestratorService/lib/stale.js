@@ -6,10 +6,11 @@ const STALE_MS = 5 * 60 * 1000;
 const STALE_MESSAGE = 'The runner stopped reporting';
 
 async function expireStale(Job, filter, now = new Date()) {
-  await Job.updateMany(
-    { ...filter, status: 'running', lastReportAt: { $lt: new Date(now.getTime() - STALE_MS) } },
-    { status: 'error', error: { kind: 'error', message: STALE_MESSAGE }, finishedAt: now }
-  );
+  const stale = { ...filter, status: 'running', lastReportAt: { $lt: new Date(now.getTime() - STALE_MS) } };
+  const expired = { status: 'error', error: { kind: 'error', message: STALE_MESSAGE }, finishedAt: now };
+  // RS-01: a stored test's result is recorded even when its runner vanished.
+  await Job.updateMany({ ...stale, testCaseId: { $exists: true } }, { ...expired, resultState: 'pending' });
+  await Job.updateMany(stale, expired);
 }
 
 module.exports = { expireStale, STALE_MS, STALE_MESSAGE };

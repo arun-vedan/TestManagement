@@ -5,8 +5,8 @@ const { createAgentControllers } = require('../controllers/agent');
 // (requireRunner), not Keycloak: Kong passes this path through to the
 // service with its `anonymous` consumer. Nothing here reads X-Project-Id; the
 // project is the runner's own.
-function createAgentRouter({ requireRunner, Job, EnvironmentSettings, crypto, pollMs, maxWaitMs, now }) {
-  const c = createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs, maxWaitMs, now });
+function createAgentRouter({ requireRunner, Job, EnvironmentSettings, crypto, pollMs, maxWaitMs, now, onFinished }) {
+  const c = createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs, maxWaitMs, now, onFinished });
   const router = express.Router();
   router.use(requireRunner);
   router.post('/heartbeat', c.heartbeat);

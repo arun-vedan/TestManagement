@@ -63,6 +63,12 @@ const jobSchema = new mongoose.Schema(
     testExecutionId: { type: String },
     runName: { type: String },
     environmentNumericId: { type: Number },
+    // RS-01 outbox: 'pending' once a stored-test job finishes, 'published' once
+    // Redis accepted its automation-result event (lib/results.js). Absent on
+    // inline jobs and on jobs cancelled before they ran: they record nothing.
+    resultState: { type: String, enum: ['pending', 'published'] },
+    resultPublishedAt: { type: Date },
+    resultAttempts: { type: Number, default: 0 },
     // AM-16: the environment the job runs against, when one was picked, and
     // the names of its secrets the spec uses. Never a secret value: the runner
     // fetches those while the job runs.
@@ -100,6 +106,7 @@ const jobSchema = new mongoose.Schema(
 
 jobSchema.index({ projectId: 1, jobId: 1 }, { unique: true });
 jobSchema.index({ projectId: 1, status: 1, queuedAt: 1 });
+jobSchema.index({ resultState: 1, finishedAt: 1 });
 
 module.exports = mongoose.model('Job', jobSchema);
 module.exports.STATUSES = STATUSES;
