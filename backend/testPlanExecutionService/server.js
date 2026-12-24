@@ -15,7 +15,9 @@ const {
   createDocsViewerHandler,
   pingMongoConnection,
   pingRedisUri,
-  createMetricsMiddleware
+  createMetricsMiddleware,
+  subscribe,
+  EVENT_STREAMS
 } = require('@srckube/service-core');
 const session = require('express-session');
 
@@ -110,6 +112,12 @@ app.use('/api/v1/testplan', testplan)
 app.use('/api/v1/testexecution', testexecution)
 
 app.use(errorHandler);
+
+// RS-01 / RS-02 -- finished automated jobs from orchestratorService land in
+// runs (consumers/automationResult.js). A no-op without REDIS_URI.
+const TestExecution = require('./models/TestExecution');
+const { createAutomationResultHandler } = require('./consumers/automationResult');
+subscribe(EVENT_STREAMS.AUTOMATION_RESULT, 'testplanexecutionservice', createAutomationResultHandler({ TestExecution }));
 
 const PORT = process.env.PORT || 3000;
 

@@ -132,6 +132,33 @@ const ExecutionTestCaseSchema = new mongoose.Schema(
     // an unparameterised case (nothing to snapshot); populating it for a
     // parameterised case's rows is Task 2 (enrichment), not this task.
     iterationValues: { type: Map, of: String },
+    // RS-01 / RS-02 -- additive. Set when an automated job (orchestratorService)
+    // recorded this row, through the automation-result stream (see
+    // ../consumers/automationResult.js). automationJobId is what makes a
+    // redelivered event a no-op. automationSteps are the automated steps, kept
+    // apart from the manual TestSteps above, which a named run may already
+    // hold. Evidence is names only: there is no evidence store yet.
+    automationJobId: { type: String },
+    automationVersion: { type: Number },
+    runnerId: { type: String },
+    browser: { type: String },
+    environmentName: { type: String },
+    finishedAt: { type: Date },
+    automationSteps: {
+      type: [new mongoose.Schema({
+        index: { type: Number },
+        keyword: { type: String },
+        summary: { type: String },
+        status: { type: String },
+        durationMs: { type: Number },
+        errorMessage: { type: String }
+      }, { _id: false })],
+      default: undefined
+    },
+    evidence: {
+      type: [new mongoose.Schema({ kind: { type: String }, name: { type: String } }, { _id: false })],
+      default: undefined
+    },
   }
 );
 
@@ -206,7 +233,10 @@ const TestExecutionSchema = new mongoose.Schema(
     // JUnit XML file) creates exactly ONE new TestExecution document with
     // source:'ci' and one TestCases[] entry per scenario/testcase found in
     // that report -- never appended onto a pre-existing human-created run.
-    source: { type: String, enum: ['ui', 'ci'], default: 'ui' },
+    // RS-01: 'automation' is a run a stored automated test created for itself
+    // (one row), keyed by the job that made it -- at most one run per job.
+    source: { type: String, enum: ['ui', 'ci', 'automation'], default: 'ui' },
+    automationJobId: { type: String },
     // The CI build/pipeline URL this run's results came from (e.g. a GitHub Actions
     // job URL). Whole-run metadata, so it lives here rather than repeated on
     // every TestCases[] entry -- contrast with ciEnvironment above, which
@@ -256,6 +286,10 @@ const TestExecutionSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+// RS-01: a redelivered automation-result event cannot create a second run.
+// Sparse, so every run without the field (all existing ones) is untouched.
+TestExecutionSchema.index({ automationJobId: 1 }, { unique: true, sparse: true });
+
 TestExecutionSchema.pre("save", async function (next) {
   if (!this.isNew) {
     return next();
