@@ -75,6 +75,14 @@ jest.mock('../../../keycloak', () => ({
 // entirely rather than disabling it, so this file's own new
 // create-with-tags regression test needs write access to reach it at all).
 // Matches DefectDetail.test.tsx's own identical static mock.
+// Automation authoring UI -- the tab's own behaviour is tested in
+// Components/automation; here only that a saved case gets it, keyed by its
+// business TestCaseId, and a draft does not.
+jest.mock('../../../Components/automation/AutomationTab', () => ({
+  __esModule: true,
+  AutomationTab: ({ testCaseId }: { testCaseId: string }) => <div data-testid="automation-tab">automation for {testCaseId}</div>,
+}));
+
 jest.mock('../../../Hooks/usePermissions', () => ({
   __esModule: true,
   usePermissions: () => ({ can: () => true, role: 'contributor', isLoading: false, isError: false }),
@@ -582,5 +590,21 @@ describe('TestCaseDetail — draft mode (create a new test case)', () => {
     await waitFor(() => {
       expect(getTabs().find((t) => t.key === tabKey(1, 'TC-999'))).toBeTruthy();
     });
+  });
+});
+
+describe('TestCaseDetail automation tab', () => {
+  it('a saved test case has an Automation tab for its TestCaseId', async () => {
+    renderDetail();
+    await screen.findByText(/TC-1/);
+    await screen.findByText(/No comments yet/);
+    fireEvent.click(screen.getByRole('tab', { name: 'Automation' }));
+    expect(screen.getByTestId('automation-tab')).toHaveTextContent('automation for TC-1');
+  });
+
+  it('a draft has no Automation tab: it has no TestCaseId yet', async () => {
+    renderDetail('new:automation-draft');
+    expect(await screen.findByRole('tab', { name: 'Details' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Automation' })).not.toBeInTheDocument();
   });
 });

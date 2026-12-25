@@ -23,6 +23,7 @@ import { resolveSelectedParentId } from '../../tree/selectedParent';
 import DetailHeader from '../DetailHeader';
 import { FieldDefinition, FieldGrid } from '../FieldGrid';
 import DetailTabs from '../DetailTabs';
+import { AutomationTab } from '../../../Components/automation/AutomationTab';
 import LinksSection from '../LinksSection';
 import CommentsSection from '../CommentsSection';
 import LifecycleStatusSection from '../LifecycleStatusSection';
@@ -806,6 +807,12 @@ export function TestCaseDetail({ entityId }: TestCaseDetailProps): JSX.Element {
           {
             label: 'Links',
             content: <LinksSection srcModule={MODULE_ID} summary={values.TestCaseSummary} issueId={entityId} />,
+          },
+          // Automation authoring UI (AD-01): only a saved case has a
+          // TestCaseId for its automated test to belong to.
+          {
+            label: 'Automation',
+            content: <AutomationTab testCaseId={String(values.TestCaseId ?? entityId)} />,
           },
         ]}
       />
