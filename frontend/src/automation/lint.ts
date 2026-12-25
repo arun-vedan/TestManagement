@@ -76,13 +76,18 @@ export function lintSpec(spec: AutomationSpec, ctx: LintContext): LintWarning[] 
 
     spec.steps.forEach((step, index) => {
         const n = index + 1;
-        const add = (message: string) => warnings.push({ stepIndex: index, message: `Step ${n}: ${message}` });
+        const seen = new Set<string>();
+        const add = (message: string) => {
+            if (seen.has(message)) return;
+            seen.add(message);
+            warnings.push({ stepIndex: index, message: `Step ${n}: ${message}` });
+        };
 
         const empty = emptyField(step);
         if (empty) add(`${empty} is empty`);
 
         const element = stepElement(step);
-        if (element && known && !known.has(element)) add(`${element} is not in the object repository for ${spec.application}`);
+        if (element && known && spec.application && !known.has(element)) add(`${element} is not in the object repository for ${spec.application}`);
 
         for (const value of stringsIn(step)) {
             for (const ref of referencesIn(value)) {

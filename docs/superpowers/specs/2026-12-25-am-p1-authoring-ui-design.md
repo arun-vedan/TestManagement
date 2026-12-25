@@ -162,3 +162,13 @@ The editor shows one line: "Steps wait automatically for their element to be rea
 
 ## Left to the builder
 Exact layout, icons, test names, message copy beyond that quoted here, and how the dialog's state is held.
+
+## Changes after the whole-branch review (2026-12-25)
+- **Unsaved steps are never lost silently.** Escape no longer closes the editor. Cancel and Close ask "Discard your changes?" when anything changed.
+- **Cached lists are per project.** The runners, environments, run settings and elements queries are keyed by the current project. Switching project is client-side, so an unkeyed cache showed the previous project's lists.
+- **A job's steps are labelled from the job's own spec.** Changing or saving a version during a run no longer relabels the job's steps. The status line names the version the job runs.
+- Smaller fixes:
+  - Results are only awaited from a job that started.
+  - A failed reload is reported inside the editor.
+  - Server field errors clear when steps are added, moved or deleted.
+  - Lint skips the element check until an application is chosen, and reports a repeated reference once per step.

@@ -6,6 +6,7 @@ import { RunPanel, RunPanelProps } from '../RunPanel';
 import { cancelJob, getJob, listRunEnvironments, listRunners, queueJob, Job } from '../../../api/automationApi';
 import { getEnvironments } from '../../../api/releaseApi';
 import { Step } from '../../../automation/spec';
+import { setCurrentProjectId } from '../../../currentProject';
 
 // PB-01 (light): run the saved test on an environment and watch each step.
 jest.mock('../../../api/automationApi', () => ({
@@ -30,11 +31,11 @@ const PROD = 'b'.repeat(24);
 const steps: Step[] = [{ open: { url: '${env.baseUrl}' } }, { click: { element: 'Login.SignIn' } }, { expect: { element: 'Home.Banner', visible: true } }];
 const job = (over: Partial<Job> = {}): Job => ({ jobId: 'JOB-7', status: 'queued', steps: [], ...over });
 
-function renderPanel(props: Partial<RunPanelProps> = {}) {
+function renderPanel(props: Partial<RunPanelProps> = {}, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
     const onEnvironmentChange = jest.fn();
     const onFinished = jest.fn();
-    render(
-        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    const utils = render(
+        <QueryClientProvider client={client}>
             <ThemeProvider theme={theme}>
                 <RunPanel
                     testCaseId="TC-12"
@@ -50,7 +51,7 @@ function renderPanel(props: Partial<RunPanelProps> = {}) {
             </ThemeProvider>
         </QueryClientProvider>
     );
-    return { onEnvironmentChange, onFinished };
+    return { onEnvironmentChange, onFinished, unmount: utils.unmount };
 }
 
 const stepRow = (n: number) => screen.getByRole('listitem', { name: `Step ${n}` });
@@ -172,5 +173,31 @@ describe('RunPanel', () => {
         renderPanel({ canRun: false });
         await waitFor(() => expect(mockRunners).toHaveBeenCalled());
         expect(screen.queryByRole('button', { name: 'Run' })).not.toBeInTheDocument();
+    });
+
+    it('never shows one project\'s environments or runners in another (review I2)', async () => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        setCurrentProjectId(1);
+        const first = renderPanel({}, client);
+        await waitFor(() => expect(mockRunners).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(mockEnvs).toHaveBeenCalledTimes(1));
+        first.unmount();
+        setCurrentProjectId(2);
+        renderPanel({}, client);
+        await waitFor(() => expect(mockRunners).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect(mockEnvs).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect(mockRunEnvs).toHaveBeenCalledTimes(2));
+        setCurrentProjectId(1);
+    });
+
+    it('labels a job\'s steps from the spec the job runs, not the version on screen (review I3)', async () => {
+        mockGetJob.mockResolvedValue(
+            job({ status: 'running', automationVersion: 2, spec: { spec: 'srckube/v1', testCase: 'TC-12', application: 'shop', steps: [{ open: { url: 'https://old.test' } }] }, steps: [] })
+        );
+        renderPanel();
+        fireEvent.click(await screen.findByRole('button', { name: 'Run' }));
+        expect(await screen.findByText('1. Open https://old.test')).toBeInTheDocument();
+        expect(screen.queryByText(/Click Login.SignIn/)).not.toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('JOB-7 running · version 2');
     });
 });

@@ -7,6 +7,8 @@ import {
     Button,
     Chip,
     Dialog,
+    DialogActions,
+    DialogTitle,
     IconButton,
     List,
     ListItem,
@@ -41,6 +43,7 @@ import {
     switchKeyword
 } from '../../automation/spec';
 import { LintEnvironment, lintSpec } from '../../automation/lint';
+import { getCurrentProjectId } from '../../currentProject';
 
 // AD-02/AD-03/AD-11/AD-12: the full-screen keyword editor. Steps on the left as
 // a keyword plus typed fields; lint and the save result on the right. Saving
@@ -58,6 +61,8 @@ export interface StepEditorDialogProps {
     onClose: () => void;
     onSaved: (version: TestVersion, warnings: string[]) => void;
     onReload: () => void;
+    /** A message from the tab to show at the top of the checks (a failed reload). */
+    notice?: string | null;
 }
 
 interface FieldError { path: string; message: string }
@@ -126,12 +131,13 @@ function StepFields({ step, elements, onChange }: { step: Step; elements: Elemen
     return null;
 }
 
-export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, environment, onClose, onSaved, onReload }: StepEditorDialogProps): JSX.Element {
+export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, environment, onClose, onSaved, onReload, notice }: StepEditorDialogProps): JSX.Element {
     const [application, setApplication] = useState('');
     const [steps, setSteps] = useState<Step[]>([]);
     const [errors, setErrors] = useState<FieldError[]>([]);
     const [saveError, setSaveError] = useState<{ message: string; conflict: boolean } | null>(null);
     const [saving, setSaving] = useState(false);
+    const [confirmClose, setConfirmClose] = useState(false);
 
     useEffect(() => {
         if (!open) return;
@@ -139,9 +145,16 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
         setSteps(initialSpec ? initialSpec.steps.map((s) => JSON.parse(JSON.stringify(s)) as Step) : [blankStep('open')]);
         setErrors([]);
         setSaveError(null);
+        setConfirmClose(false);
     }, [open, initialSpec]);
 
-    const elementsQuery = useQuery({ queryKey: ['automation', 'elements'], queryFn: () => listElements(), enabled: open, staleTime: 30_000 });
+    // Unsaved work is never thrown away without asking (review I1).
+    const initialApplication = initialSpec?.application ?? '';
+    const initialSteps = initialSpec ? initialSpec.steps : [blankStep('open')];
+    const dirty = application !== initialApplication || JSON.stringify(steps) !== JSON.stringify(initialSteps);
+    const requestClose = () => (dirty ? setConfirmClose(true) : onClose());
+
+    const elementsQuery = useQuery({ queryKey: ['automation', getCurrentProjectId(), 'elements'], queryFn: () => listElements(), enabled: open, staleTime: 30_000 });
     const allElements = useMemo(() => elementsQuery.data ?? [], [elementsQuery.data]);
     const applications = useMemo(() => Array.from(new Set(allElements.map((e) => e.application))).sort(), [allElements]);
     const elements = useMemo(() => allElements.filter((e) => e.application === application), [allElements, application]);
@@ -156,13 +169,19 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
     const otherErrors = errors.filter((e) => !STEP_PATH_RE.test(e.path));
 
     const update = (i: number, s: Step) => setSteps((prev) => prev.map((p, j) => (j === i ? s : p)));
-    const move = (i: number, by: number) =>
+    // Server field errors name steps by position: a rearrangement makes them point at the wrong step.
+    const move = (i: number, by: number) => {
+        setErrors([]);
         setSteps((prev) => {
             const next = [...prev];
             [next[i], next[i + by]] = [next[i + by], next[i]];
             return next;
         });
-    const remove = (i: number) => setSteps((prev) => prev.filter((_p, j) => j !== i));
+    };
+    const remove = (i: number) => {
+        setErrors([]);
+        setSteps((prev) => prev.filter((_p, j) => j !== i));
+    };
 
     const save = async () => {
         setSaving(true);
@@ -181,10 +200,10 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
     };
 
     return (
-        <Dialog fullScreen open={open} onClose={onClose} aria-labelledby="step-editor-title">
+        <Dialog fullScreen open={open} disableEscapeKeyDown onClose={() => undefined} aria-labelledby="step-editor-title">
             <AppBar position="sticky" color="default" elevation={1}>
                 <Toolbar sx={{ gap: 1 }}>
-                    <IconButton edge="start" onClick={onClose} aria-label="Close editor">
+                    <IconButton edge="start" onClick={requestClose} aria-label="Close editor">
                         <CloseIcon />
                     </IconButton>
                     <Typography id="step-editor-title" variant="h6" component="h2" sx={{ flex: 1 }}>
@@ -193,7 +212,7 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
                             {baseVersion ? `editing from version ${baseVersion}` : 'new'}
                         </Typography>
                     </Typography>
-                    <Button onClick={onClose}>Cancel</Button>
+                    <Button onClick={requestClose}>Cancel</Button>
                     <Button variant="contained" onClick={save} disabled={saving || !application.trim() || steps.length === 0}>
                         Save new version
                     </Button>
@@ -270,11 +289,20 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
                             );
                         })}
                     </Stack>
-                    <Button startIcon={<AddIcon />} sx={{ mt: 1 }} onClick={() => setSteps((prev) => [...prev, blankStep('click')])}>
+                    <Button startIcon={<AddIcon />} sx={{ mt: 1 }} onClick={() => {
+                            setErrors([]);
+                            setSteps((prev) => [...prev, blankStep('click')]);
+                        }}
+                    >
                         Add step
                     </Button>
                 </Box>
                 <Box sx={{ flex: 2, minWidth: 260 }} component="aside" aria-label="Checks">
+                    {notice ? (
+                        <Alert severity="error" sx={{ mb: 2 }}>
+                            {notice}
+                        </Alert>
+                    ) : null}
                     {saveError ? (
                         <Alert
                             severity="error"
@@ -325,6 +353,23 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
                     ) : null}
                 </Box>
             </Box>
+            <Dialog open={confirmClose} onClose={() => setConfirmClose(false)} PaperProps={{ role: 'alertdialog', 'aria-labelledby': 'discard-title' } as object}>
+                <DialogTitle id="discard-title">Discard your changes?</DialogTitle>
+                <DialogActions>
+                    <Button onClick={() => setConfirmClose(false)} autoFocus>
+                        Keep editing
+                    </Button>
+                    <Button
+                        color="error"
+                        onClick={() => {
+                            setConfirmClose(false);
+                            onClose();
+                        }}
+                    >
+                        Discard
+                    </Button>
+                </DialogActions>
+            </Dialog>
         </Dialog>
     );
 }

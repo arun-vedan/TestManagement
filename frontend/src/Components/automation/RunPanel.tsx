@@ -18,6 +18,7 @@ import {
 import { getEnvironments } from '../../api/releaseApi';
 import { Step, describeStep } from '../../automation/spec';
 import { LintEnvironment } from '../../automation/lint';
+import { getCurrentProjectId } from '../../currentProject';
 
 // PB-01, light: queue the saved version on an environment and watch each step.
 // Status is polled (every second by default) while the job is queued or
@@ -66,9 +67,11 @@ export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, 
     const [busy, setBusy] = useState(false);
     const reported = useRef<string | null>(null);
 
-    const runners = useQuery({ queryKey: ['automation', 'runners'], queryFn: listRunners, staleTime: 15_000 });
-    const environments = useQuery({ queryKey: ['automation', 'environments'], queryFn: getEnvironments, staleTime: 60_000 });
-    const runSettings = useQuery({ queryKey: ['automation', 'run-environments'], queryFn: listRunEnvironments, staleTime: 60_000 });
+    // Keyed by project: switching project is client-side and keeps the cache (review I2).
+    const projectId = getCurrentProjectId();
+    const runners = useQuery({ queryKey: ['automation', projectId, 'runners'], queryFn: listRunners, staleTime: 15_000 });
+    const environments = useQuery({ queryKey: ['automation', projectId, 'environments'], queryFn: getEnvironments, staleTime: 60_000 });
+    const runSettings = useQuery({ queryKey: ['automation', projectId, 'run-environments'], queryFn: listRunEnvironments, staleTime: 60_000 });
 
     const settingsById = useMemo(() => {
         const map = new Map<string, RunEnvironmentSettings>();
@@ -142,6 +145,9 @@ export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, 
     }
 
     const active = job && !isFinished(job);
+    // The job's own spec names its steps, so a version changed or saved meanwhile
+    // never relabels them (review I3).
+    const shownSteps = job?.spec?.steps ?? steps;
 
     return (
         <Box>
@@ -205,6 +211,7 @@ export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, 
                 <Box sx={{ mt: 2 }}>
                     <Typography role="status" aria-live="polite" variant="subtitle2">
                         {job.jobId} {job.cancelRequested && !isFinished(job) ? 'cancelling' : job.status}
+                        {job.automationVersion ? ` · version ${job.automationVersion}` : ''}
                     </Typography>
                     {job.error?.message ? (
                         <Alert severity={job.status === 'cancelled' ? 'info' : 'error'} sx={{ mt: 1 }}>
@@ -212,7 +219,7 @@ export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, 
                         </Alert>
                     ) : null}
                     <List dense aria-label="Run steps">
-                        {steps.map((step, i) => {
+                        {shownSteps.map((step, i) => {
                             const { state, report } = stepState(i, job);
                             return (
                                 <ListItem key={i} aria-label={`Step ${i + 1}`} disableGutters sx={{ gap: 1, alignItems: 'flex-start' }}>

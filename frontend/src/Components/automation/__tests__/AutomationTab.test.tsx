@@ -19,13 +19,21 @@ jest.mock('../StepEditorDialog', () => ({
             <div role="dialog" aria-label="editor">
                 base={p.baseVersion} steps={p.initialSpec ? p.initialSpec.steps.length : 'new'}
                 <button onClick={() => p.onSaved({ version: 4, testCaseId: 'TC-12' }, ['Element Login.SignIn is not in the object repository for shop yet'])}>fake save</button>
+                <button onClick={() => p.onReload()}>fake reload</button>
+                {p.notice ? <span>{p.notice}</span> : null}
             </div>
         ) : null
 }));
 jest.mock('../RunPanel', () => ({
-    RunPanel: (p: any) => <div data-testid="run-panel">run v{p.version} canRun={String(p.canRun)} protected={String(p.canRunProtected)}</div>
+    RunPanel: (p: any) => (
+        <div data-testid="run-panel">
+            run v{p.version} canRun={String(p.canRun)} protected={String(p.canRunProtected)}
+            <button onClick={() => p.onFinished({ jobId: 'JOB-1', status: 'cancelled', steps: [], startedAt: null })}>fake cancelled</button>
+            <button onClick={() => p.onFinished({ jobId: 'JOB-2', status: 'passed', steps: [], startedAt: '2026-12-25T10:00:00Z' })}>fake passed</button>
+        </div>
+    )
 }));
-jest.mock('../AutomationResults', () => ({ AutomationResults: (p: any) => <div data-testid="results">results {p.testCaseId}</div> }));
+jest.mock('../AutomationResults', () => ({ AutomationResults: (p: any) => <div data-testid="results">results {p.testCaseId} await={String(p.awaitJobId)}</div> }));
 
 const mockVersions = listVersions as jest.Mock;
 const mockGetVersion = getVersion as jest.Mock;
@@ -161,5 +169,27 @@ describe('AutomationTab', () => {
         mockVersions.mockRejectedValue({ response: { status: 502, data: { error: 'Could not reach testRepoService' } } });
         renderTab();
         expect(await screen.findByText('Could not reach testRepoService')).toBeInTheDocument();
+    });
+
+    it('waits for a result only from a job that ran (review minor 2)', async () => {
+        asRole('contributor');
+        mockVersions.mockResolvedValue([{ ...V3, spec: undefined }]);
+        renderTab();
+        await screen.findByRole('list', { name: 'Steps of version 3' });
+        fireEvent.click(screen.getByRole('button', { name: 'fake cancelled' }));
+        expect(screen.getByTestId('results')).toHaveTextContent('await=null');
+        fireEvent.click(screen.getByRole('button', { name: 'fake passed' }));
+        expect(screen.getByTestId('results')).toHaveTextContent('await=JOB-2');
+    });
+
+    it('a failed reload says so instead of doing nothing (review minor 1)', async () => {
+        asRole('contributor');
+        mockVersions.mockResolvedValue([{ ...V3, spec: undefined }]);
+        renderTab();
+        await screen.findByRole('list', { name: 'Steps of version 3' });
+        fireEvent.click(screen.getByRole('button', { name: 'Edit steps' }));
+        mockVersions.mockRejectedValue({ response: { status: 502, data: { error: 'Could not reach testRepoService' } } });
+        fireEvent.click(screen.getByRole('button', { name: 'fake reload' }));
+        expect(await screen.findByText('Reload failed: Could not reach testRepoService')).toBeInTheDocument();
     });
 });

@@ -2,6 +2,10 @@
 // Automation tab. A route of its own because the list route cannot filter on
 // TestCases.TestCaseId: the security stack deletes dotted query keys, so the
 // filter would vanish and every run would come back.
+//
+// Only projectId is indexed on testexecutions; the first $match narrows by it
+// and then scans that project's runs for the case. Fine at today's volume; a
+// { projectId: 1, 'TestCases.TestCaseId': 1 } index is the step up (GR-7: additive).
 
 const TEST_CASE_ID_RE = /^TC-[0-9]+$/;
 const DEFAULT_LIMIT = 20;

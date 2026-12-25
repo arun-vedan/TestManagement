@@ -53,7 +53,11 @@ export function AutomationTab({ testCaseId }: AutomationTabProps): JSX.Element {
     });
     const current: TestVersion | undefined = versionQuery.data;
 
-    const onFinished = useCallback((job: Job) => setAwaitJobId(job.jobId), []);
+    const [reloadError, setReloadError] = useState<string | null>(null);
+    // Only a job that ran records a result; waiting on one cancelled in the queue is pointless.
+    const onFinished = useCallback((job: Job) => {
+        if (job.startedAt) setAwaitJobId(job.jobId);
+    }, []);
 
     const onSaved = (version: TestVersion, warnings: string[]) => {
         setEditor(null);
@@ -63,11 +67,19 @@ export function AutomationTab({ testCaseId }: AutomationTabProps): JSX.Element {
     };
 
     const reload = async () => {
-        setSelected(null);
-        const fresh = await queryClient.fetchQuery({ queryKey: ['automation', 'versions', testCaseId], queryFn: () => listVersions(testCaseId), staleTime: 0 });
-        const top = fresh.length ? fresh[0].version : 0;
-        const latestSpec = top ? (await getVersion(testCaseId, top)).spec : null;
-        setEditor({ spec: latestSpec, baseVersion: top });
+        setReloadError(null);
+        try {
+            // Read directly, not through the tab's versions query: a failure here
+            // must not swap the whole tab (and the open editor) for an error.
+            const fresh = await listVersions(testCaseId);
+            queryClient.setQueryData(['automation', 'versions', testCaseId], fresh);
+            const top = fresh.length ? fresh[0].version : 0;
+            const latestSpec = top ? (await getVersion(testCaseId, top)).spec : null;
+            setSelected(null);
+            setEditor({ spec: latestSpec, baseVersion: top });
+        } catch (err) {
+            setReloadError(`Reload failed: ${errorMessage(err)}`);
+        }
     };
 
     if (versionsQuery.isError) return <Alert severity="error">{errorMessage(versionsQuery.error)}</Alert>;
@@ -80,9 +92,13 @@ export function AutomationTab({ testCaseId }: AutomationTabProps): JSX.Element {
             initialSpec={editor?.spec ?? null}
             baseVersion={editor?.baseVersion ?? 0}
             environment={environment}
-            onClose={() => setEditor(null)}
+            onClose={() => {
+                setReloadError(null);
+                setEditor(null);
+            }}
             onSaved={onSaved}
             onReload={reload}
+            notice={reloadError}
         />
     );
 

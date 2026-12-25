@@ -50,6 +50,8 @@ export interface Job {
     status: JobStatus;
     testCaseId?: string;
     automationVersion?: number;
+    /** The spec the job runs, snapshotted when it was queued. */
+    spec?: AutomationSpec;
     environmentName?: string;
     runnerId?: string | null;
     steps: JobStep[];

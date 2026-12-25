@@ -93,4 +93,14 @@ describe('lintSpec', () => {
             'Step 4: the text is empty'
         ]);
     });
+
+    it('skips the element check until an application is chosen', () => {
+        expect(messages(spec([{ click: { element: 'Login.Gone' } }, assertion], ''), ctx())).toEqual([]);
+    });
+
+    it('reports a reference repeated in one step once', () => {
+        expect(messages(spec([{ fill: { element: 'Login.Email', value: '${data.a} ${data.a}' } }, assertion]), ctx())).toEqual([
+            'Step 1: ${data.a} has no value: runs from here carry no data row yet'
+        ]);
+    });
 });

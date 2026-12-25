@@ -179,4 +179,41 @@ describe('StepEditorDialog', () => {
         renderEditor({ initialSpec: { ...stored, steps: [{ open: { url: 'x' } }] } });
         expect(screen.getByRole('button', { name: 'Delete step 1' })).toBeDisabled();
     });
+
+    it('Escape in a field does not close the editor and lose the steps (review I1)', () => {
+        const { onClose } = renderEditor();
+        const url = screen.getByRole('textbox', { name: 'URL' });
+        fireEvent.keyDown(url, { key: 'Escape', code: 'Escape' });
+        expect(onClose).not.toHaveBeenCalled();
+        expect(screen.getAllByRole('group', { name: /^Step \d+$/ })).toHaveLength(2);
+    });
+
+    it('closing with unsaved changes asks first; keeping on editing keeps them (review I1)', async () => {
+        const { onClose } = renderEditor();
+        fireEvent.click(screen.getByRole('button', { name: 'Add step' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(onClose).not.toHaveBeenCalled();
+        const confirm = screen.getByRole('alertdialog', { name: 'Discard your changes?' });
+        fireEvent.click(within(confirm).getByRole('button', { name: 'Keep editing' }));
+        // The editor is aria-hidden until the confirmation's exit transition ends.
+        await waitFor(() => expect(screen.getAllByRole('group', { name: /^Step \d+$/ })).toHaveLength(3));
+        fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+        fireEvent.click(within(await screen.findByRole('alertdialog', { name: 'Discard your changes?' })).getByRole('button', { name: 'Discard' }));
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('closing with no changes closes at once', () => {
+        const { onClose } = renderEditor();
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('a field error is dropped once the steps are rearranged, so it never lands on the wrong step', async () => {
+        mockSave.mockRejectedValueOnce({ response: { status: 400, data: { error: 'Invalid', errors: [{ path: 'steps[1].click.element', message: 'bad element' }] } } });
+        renderEditor();
+        fireEvent.click(screen.getByRole('button', { name: 'Save new version' }));
+        expect(await screen.findByText('bad element')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Move step 2 up' }));
+        expect(screen.queryByText('bad element')).not.toBeInTheDocument();
+    });
 });

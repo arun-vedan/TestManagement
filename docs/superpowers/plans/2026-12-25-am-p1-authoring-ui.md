@@ -161,7 +161,7 @@ The warnings:
 - [ ] Tests:
   - results: list rows, expand to steps, empty "No automated results yet";
   - tab:
-    - a 404 from listVersions shows "No automated test yet", plus "Create automated test" for a contributor and nothing for a viewer;
+    - an empty list from listVersions (the route answers `[]`, not 404, for a case with no test) shows "No automated test yet", plus "Create automated test" for a contributor and nothing for a viewer;
     - with versions, it shows sentences of the latest;
     - choosing v1 shows its steps and "Restore into editor";
     - a viewer sees no Edit or Run;

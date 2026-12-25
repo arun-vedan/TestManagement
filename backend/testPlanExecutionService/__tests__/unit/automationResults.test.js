@@ -23,7 +23,7 @@ describe('parseQuery', () => {
 describe('buildPipeline', () => {
   const pipeline = buildPipeline(7, 'TC-12', 20);
 
-  it('starts scoped to the project and the test case, so the index narrows it', () => {
+  it('starts scoped to the project and the test case, before unwinding', () => {
     expect(pipeline[0]).toEqual({ $match: { projectId: 7, 'TestCases.TestCaseId': 'TC-12' } });
   });
 
