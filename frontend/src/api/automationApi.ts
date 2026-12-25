@@ -1,0 +1,159 @@
+import axiosPrivate from './axios';
+import { AutomationSpec } from '../automation/spec';
+
+// Automation authoring UI (Phase 1): the stored-test routes (automationService,
+// AD-01/AD-11), elements (objectRepo, OR-01), jobs, runners and environment
+// settings (orchestratorService) and the case's automated results
+// (testPlanExecutionService, RS-02). Same convention as datasetApi.ts: its own
+// module, axiosPrivate with full paths, X-Project-Id added by the interceptor.
+
+export interface TestVersionSummary {
+    testCaseId: string;
+    version: number;
+    testCaseVersion?: number;
+    application: string;
+    createdBy?: string;
+    createdAt?: string;
+}
+
+export interface TestVersion extends TestVersionSummary {
+    spec: AutomationSpec;
+    elementRefs?: string[];
+}
+
+export interface Locator { strategy: string; value: string; name?: string }
+
+export interface Element {
+    elementId: string;
+    application: string;
+    page: string;
+    name: string;
+    locators: Locator[];
+}
+
+export interface JobError { kind?: string; message?: string }
+
+export interface JobStep {
+    index: number;
+    keyword: string;
+    summary?: string;
+    status: 'passed' | 'failed';
+    durationMs?: number;
+    error?: JobError;
+}
+
+export type JobStatus = 'queued' | 'running' | 'passed' | 'failed' | 'cancelled' | 'error';
+export const FINISHED_JOB_STATUSES: JobStatus[] = ['passed', 'failed', 'cancelled', 'error'];
+
+export interface Job {
+    jobId: string;
+    status: JobStatus;
+    testCaseId?: string;
+    automationVersion?: number;
+    environmentName?: string;
+    runnerId?: string | null;
+    steps: JobStep[];
+    error?: JobError;
+    cancelRequested?: boolean;
+    queuedAt?: string;
+    startedAt?: string | null;
+    finishedAt?: string | null;
+}
+
+export interface Runner {
+    runnerId: string;
+    name: string;
+    status: 'registered' | 'online' | 'offline';
+    lastSeenAt?: string | null;
+}
+
+/** An environment's run settings. Secret values never leave the server: names only. */
+export interface RunEnvironmentSettings {
+    environmentId: string;
+    protected: boolean;
+    confirmedUrl: string | null;
+    variables: Array<{ name: string; value: string }>;
+    secrets: Array<{ name: string }>;
+}
+
+export interface AutomationResultStep {
+    index: number;
+    keyword: string;
+    summary?: string;
+    status: string;
+    durationMs?: number;
+    errorMessage?: string;
+}
+
+export interface AutomationResult {
+    runId: string;
+    runName: string;
+    source?: string;
+    testCaseId: string;
+    status: string;
+    automationJobId: string;
+    automationVersion?: number;
+    environmentName?: string;
+    runnerId?: string;
+    browser?: string;
+    startedAt?: string;
+    finishedAt?: string;
+    durationMs?: number;
+    errorMessage?: string;
+    automationSteps: AutomationResultStep[];
+}
+
+const testsBase = (testCaseId: string) => `/api/v1/automation/tests/${encodeURIComponent(testCaseId)}`;
+
+export const listVersions = async (testCaseId: string): Promise<TestVersionSummary[]> =>
+    (await axiosPrivate.get(`${testsBase(testCaseId)}/versions`)).data.data;
+
+export const getVersion = async (testCaseId: string, version: number): Promise<TestVersion> =>
+    (await axiosPrivate.get(`${testsBase(testCaseId)}/versions/${version}`)).data.data;
+
+export const saveVersion = async (
+    testCaseId: string,
+    spec: AutomationSpec,
+    baseVersion: number
+): Promise<{ data: TestVersion; warnings: string[] }> => {
+    const resp = await axiosPrivate.post(`${testsBase(testCaseId)}/versions`, { spec, baseVersion });
+    return { data: resp.data.data, warnings: resp.data.warnings ?? [] };
+};
+
+export const listElements = async (application?: string): Promise<Element[]> =>
+    (await axiosPrivate.get('/api/v1/objectrepo/elements', { params: application ? { application } : {} })).data.data;
+
+export const queueJob = async (body: { testCaseId: string; version: number; environmentId?: string | null }): Promise<Job> => {
+    const { environmentId, ...rest } = body;
+    return (await axiosPrivate.post('/api/v1/jobs', environmentId ? { ...rest, environmentId } : rest)).data.data;
+};
+
+export const getJob = async (jobId: string): Promise<Job> => (await axiosPrivate.get(`/api/v1/jobs/${encodeURIComponent(jobId)}`)).data.data;
+
+export const cancelJob = async (jobId: string): Promise<Job> =>
+    (await axiosPrivate.post(`/api/v1/jobs/${encodeURIComponent(jobId)}/cancel`, {})).data.data;
+
+export const listRunners = async (): Promise<Runner[]> => (await axiosPrivate.get('/api/v1/runners')).data.data;
+
+export const listRunEnvironments = async (): Promise<RunEnvironmentSettings[]> => (await axiosPrivate.get('/api/v1/run-environments')).data.data;
+
+export const getAutomationResults = async (testCaseId: string): Promise<AutomationResult[]> =>
+    (await axiosPrivate.get('/api/v1/testexecution/automation-results', { params: { testCaseId } })).data.data;
+
+interface HttpishError { response?: { status?: number; data?: { error?: unknown; errors?: unknown } } }
+
+/** The server's own message, never a stack. */
+export function errorMessage(err: unknown): string {
+    const msg = (err as HttpishError | undefined)?.response?.data?.error;
+    return typeof msg === 'string' && msg ? msg : 'Something went wrong';
+}
+
+export function errorStatus(err: unknown): number | undefined {
+    return (err as HttpishError | undefined)?.response?.status;
+}
+
+/** The service is not there at all (production before the orchestrator deploys). */
+export function isUnavailable(err: unknown): boolean {
+    const status = errorStatus(err);
+    return status === undefined || status === 404 || status === 502 || status === 503;
+}

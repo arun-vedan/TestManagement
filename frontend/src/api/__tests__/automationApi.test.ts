@@ -1,0 +1,101 @@
+// Automation authoring UI -- the client for the stored-test, object-repository,
+// orchestrator and results routes. Mocks axiosPrivate, as datasetApi.test.ts does.
+import axiosPrivate from '../axios';
+import {
+    listVersions,
+    getVersion,
+    saveVersion,
+    listElements,
+    queueJob,
+    getJob,
+    cancelJob,
+    listRunners,
+    listRunEnvironments,
+    getAutomationResults,
+    errorMessage,
+    isUnavailable
+} from '../automationApi';
+
+jest.mock('../axios', () => ({
+    __esModule: true,
+    default: { get: jest.fn(), post: jest.fn() }
+}));
+
+const mockGet = axiosPrivate.get as jest.Mock;
+const mockPost = axiosPrivate.post as jest.Mock;
+
+beforeEach(() => jest.clearAllMocks());
+
+const spec = { spec: 'srckube/v1' as const, testCase: 'TC-12', application: 'shop', steps: [{ click: { element: 'Login.SignIn' } }] };
+
+describe('api/automationApi.ts', () => {
+    it('listVersions GETs the versions of a test case', async () => {
+        mockGet.mockResolvedValueOnce({ data: { data: [{ version: 2 }, { version: 1 }] } });
+        expect(await listVersions('TC-12')).toEqual([{ version: 2 }, { version: 1 }]);
+        expect(mockGet).toHaveBeenCalledWith('/api/v1/automation/tests/TC-12/versions');
+    });
+
+    it('getVersion GETs one version with its spec', async () => {
+        mockGet.mockResolvedValueOnce({ data: { data: { version: 1, spec } } });
+        expect(await getVersion('TC-12', 1)).toEqual({ version: 1, spec });
+        expect(mockGet).toHaveBeenCalledWith('/api/v1/automation/tests/TC-12/versions/1');
+    });
+
+    it('saveVersion POSTs the spec and the base version, and returns data and warnings', async () => {
+        mockPost.mockResolvedValueOnce({ data: { data: { version: 3 }, warnings: ['w'] } });
+        expect(await saveVersion('TC-12', spec, 2)).toEqual({ data: { version: 3 }, warnings: ['w'] });
+        expect(mockPost).toHaveBeenCalledWith('/api/v1/automation/tests/TC-12/versions', { spec, baseVersion: 2 });
+    });
+
+    it('saveVersion gives an empty warning list when the server sends none', async () => {
+        mockPost.mockResolvedValueOnce({ data: { data: { version: 1 } } });
+        expect((await saveVersion('TC-12', spec, 0)).warnings).toEqual([]);
+    });
+
+    it('listElements GETs the elements, filtered by application when given', async () => {
+        mockGet.mockResolvedValue({ data: { data: [{ page: 'Login', name: 'Email' }] } });
+        expect(await listElements('shop')).toEqual([{ page: 'Login', name: 'Email' }]);
+        expect(mockGet).toHaveBeenCalledWith('/api/v1/objectrepo/elements', { params: { application: 'shop' } });
+        await listElements();
+        expect(mockGet).toHaveBeenLastCalledWith('/api/v1/objectrepo/elements', { params: {} });
+    });
+
+    it('queueJob POSTs a stored test, with the environment only when one is chosen', async () => {
+        mockPost.mockResolvedValue({ data: { data: { jobId: 'JOB-1' } } });
+        expect(await queueJob({ testCaseId: 'TC-12', version: 2, environmentId: 'a'.repeat(24) })).toEqual({ jobId: 'JOB-1' });
+        expect(mockPost).toHaveBeenCalledWith('/api/v1/jobs', { testCaseId: 'TC-12', version: 2, environmentId: 'a'.repeat(24) });
+        await queueJob({ testCaseId: 'TC-12', version: 2, environmentId: null });
+        expect(mockPost).toHaveBeenLastCalledWith('/api/v1/jobs', { testCaseId: 'TC-12', version: 2 });
+    });
+
+    it('getJob and cancelJob address the job', async () => {
+        mockGet.mockResolvedValueOnce({ data: { data: { jobId: 'JOB-1', status: 'running' } } });
+        expect(await getJob('JOB-1')).toEqual({ jobId: 'JOB-1', status: 'running' });
+        expect(mockGet).toHaveBeenCalledWith('/api/v1/jobs/JOB-1');
+        mockPost.mockResolvedValueOnce({ data: { data: { jobId: 'JOB-1', cancelRequested: true } } });
+        expect(await cancelJob('JOB-1')).toEqual({ jobId: 'JOB-1', cancelRequested: true });
+        expect(mockPost).toHaveBeenCalledWith('/api/v1/jobs/JOB-1/cancel', {});
+    });
+
+    it('listRunners, listRunEnvironments and getAutomationResults GET their routes', async () => {
+        mockGet.mockResolvedValue({ data: { data: [] } });
+        await listRunners();
+        expect(mockGet).toHaveBeenLastCalledWith('/api/v1/runners');
+        await listRunEnvironments();
+        expect(mockGet).toHaveBeenLastCalledWith('/api/v1/run-environments');
+        await getAutomationResults('TC-12');
+        expect(mockGet).toHaveBeenLastCalledWith('/api/v1/testexecution/automation-results', { params: { testCaseId: 'TC-12' } });
+    });
+
+    it('errorMessage gives the server error, or a plain fallback', () => {
+        expect(errorMessage({ response: { status: 409, data: { error: 'TC-12 was changed by someone else' } } })).toBe('TC-12 was changed by someone else');
+        expect(errorMessage(new Error('Network Error'))).toBe('Something went wrong');
+        expect(errorMessage(undefined)).toBe('Something went wrong');
+    });
+
+    it('isUnavailable is true for no response, 404, 502 and 503 only', () => {
+        expect(isUnavailable(new Error('Network Error'))).toBe(true);
+        for (const status of [404, 502, 503]) expect(isUnavailable({ response: { status } })).toBe(true);
+        for (const status of [400, 401, 403, 500]) expect(isUnavailable({ response: { status } })).toBe(false);
+    });
+});
