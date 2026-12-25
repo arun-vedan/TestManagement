@@ -12,6 +12,7 @@ import { Action, roleCan, Role } from '../../../permissions';
 // that show what the tab hands them.
 jest.mock('../../../api/automationApi', () => ({ ...jest.requireActual('../../../api/automationApi'), listVersions: jest.fn(), getVersion: jest.fn() }));
 jest.mock('../../../Hooks/usePermissions', () => ({ usePermissions: jest.fn() }));
+jest.mock('../../../workbench/detail/AssigneeSelect', () => ({ useUserDirectory: () => ({ data: [{ id: 'kc-asha', username: 'asha' }] }) }));
 jest.mock('../StepEditorDialog', () => ({
     StepEditorDialog: (p: any) =>
         p.open ? (
@@ -37,7 +38,7 @@ const v = (version: number, steps: any[]) => ({
     testCaseId: 'TC-12',
     version,
     application: 'shop',
-    createdBy: 'asha',
+    createdBy: version === 1 ? 'kc-gone' : 'kc-asha',
     createdAt: '2026-12-2' + version + 'T10:00:00.000Z',
     spec: { spec: 'srckube/v1', testCase: 'TC-12', application: 'shop', steps }
 });
@@ -90,6 +91,16 @@ describe('AutomationTab', () => {
         expect(mockGetVersion).toHaveBeenCalledWith('TC-12', 3);
         expect(screen.getByTestId('run-panel')).toHaveTextContent('run v3 canRun=true protected=false');
         expect(screen.getByTestId('results')).toHaveTextContent('results TC-12');
+    });
+
+    it('names who saved each version by username, falling back to the id', async () => {
+        asRole('viewer');
+        mockVersions.mockResolvedValue([{ ...V3, spec: undefined }, { ...V1, spec: undefined }]);
+        renderTab();
+        await screen.findByRole('list', { name: 'Steps of version 3' });
+        fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Version' }));
+        expect(screen.getByRole('option', { name: /^v3 \(latest\)/ })).toHaveTextContent(/by asha/);
+        expect(screen.getByRole('option', { name: /^v1/ })).toHaveTextContent(/by kc-gone/);
     });
 
     it('opens the editor from the latest version', async () => {

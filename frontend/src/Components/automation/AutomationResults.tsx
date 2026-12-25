@@ -23,7 +23,7 @@ const seconds = (ms?: number) => (ms === undefined ? '' : `${(ms / 1000).toFixed
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : '');
 
 function summaryLine(r: AutomationResult): string {
-    return [r.status, r.automationVersion ? `v${r.automationVersion}` : null, r.environmentName || 'no environment', r.runName, when(r.finishedAt), seconds(r.durationMs)]
+    return [r.automationVersion ? `v${r.automationVersion}` : null, r.environmentName || 'no environment', r.runName, when(r.finishedAt), seconds(r.durationMs)]
         .filter(Boolean)
         .join(' · ');
 }
@@ -52,7 +52,7 @@ export function AutomationResults({ testCaseId, awaitJobId = null, pollMs = 2000
             {rows.map((r) => (
                 <Accordion key={`${r.runId}-${r.automationJobId}`} disableGutters variant="outlined">
                     <AccordionSummary expandIcon={<ExpandMoreIcon />} aria-controls={`result-${r.automationJobId}-content`} id={`result-${r.automationJobId}-header`}>
-                        <Chip size="small" label={r.status} color={STATUS_COLOR[r.status] ?? 'default'} sx={{ mr: 1 }} aria-hidden />
+                        <Chip size="small" label={r.status} color={STATUS_COLOR[r.status] ?? 'default'} sx={{ mr: 1 }} />
                         <Typography variant="body2">{summaryLine(r)}</Typography>
                     </AccordionSummary>
                     <AccordionDetails>

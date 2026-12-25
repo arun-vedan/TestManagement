@@ -11,6 +11,7 @@ import { LintEnvironment } from '../../automation/lint';
 import { StepEditorDialog } from './StepEditorDialog';
 import { RunPanel } from './RunPanel';
 import { AutomationResults } from './AutomationResults';
+import { useUserDirectory } from '../../workbench/detail/AssigneeSelect';
 
 // AD-01/AD-11: the Automation tab on a saved test case. Reading and running
 // happen here; editing happens in the full-screen StepEditorDialog (the
@@ -31,6 +32,8 @@ export function AutomationTab({ testCaseId }: AutomationTabProps): JSX.Element {
     const queryClient = useQueryClient();
     const { can } = usePermissions();
     const canAuthor = can('author_automation');
+    const directory = useUserDirectory();
+    const nameOf = (id?: string) => (id ? directory.data?.find((u) => u.id === id)?.username ?? id : undefined);
 
     const [selected, setSelected] = useState<number | null>(null);
     const [editor, setEditor] = useState<EditorState | null>(null);
@@ -116,7 +119,7 @@ export function AutomationTab({ testCaseId }: AutomationTabProps): JSX.Element {
                         <MenuItem key={v.version} value={v.version}>
                             <ListItemText
                                 primary={`v${v.version}${v.version === latest ? ' (latest)' : ''}`}
-                                secondary={[v.createdBy ? `by ${v.createdBy}` : null, v.createdAt ? new Date(v.createdAt).toLocaleString() : null].filter(Boolean).join(' · ')}
+                                secondary={[v.createdBy ? `by ${nameOf(v.createdBy)}` : null, v.createdAt ? new Date(v.createdAt).toLocaleString() : null].filter(Boolean).join(' · ')}
                             />
                         </MenuItem>
                     ))}

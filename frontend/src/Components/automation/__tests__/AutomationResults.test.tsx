@@ -45,6 +45,10 @@ describe('AutomationResults', () => {
         renderResults();
         const first = await screen.findByRole('button', { name: /Fail.*v3.*Staging.*Run-9.*4\.2 s/ });
         expect(screen.getByRole('button', { name: /Pass.*Run-8/ })).toBeInTheDocument();
+        // The status is shown and announced once, not by both the chip and the
+        // line (Chrome named the row "PassPass · v1 …": its accessible name
+        // takes the aria-hidden chip's text too, which jsdom's does not).
+        expect(first.textContent?.match(/Fail/g)).toHaveLength(1);
         fireEvent.click(first);
         const region = await screen.findByRole('region', { name: /Run-9/ });
         expect(within(region).getByText('1. Open https://shop.test')).toBeInTheDocument();
