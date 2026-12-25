@@ -217,4 +217,30 @@ describe('automated results land on test cases (RS-01, live)', () => {
     await sleep(2000);
     expect(await runOf(job.jobId)).toHaveLength(1);
   });
+
+  it('the case\'s automated results are readable in its project only (RS-02 read route)', async () => {
+    const job = await run({ failAt: 1 });
+    await runOf(job.jobId);
+    const read = await fx.as.viewer.get(`/api/v1/testexecution/automation-results?testCaseId=${testCaseId}`);
+    expect(read.status).toBe(200);
+    const mine = read.data.data.find((r) => r.automationJobId === job.jobId);
+    expect(mine).toMatchObject({ testCaseId, status: 'Fail', automationVersion: 1, runnerId: runner.id, errorMessage: 'Home.Banner is not visible' });
+    expect(mine.automationSteps.map((st) => st.status)).toEqual(['passed', 'failed']);
+    expect(mine.runName).toMatch(/^Run-/);
+    // Newest first.
+    const times = read.data.data.map((r) => r.finishedAt);
+    expect([...times].sort().reverse()).toEqual(times);
+    expect(read.data.data.every((r) => r.testCaseId === testCaseId && r.automationJobId)).toBe(true);
+
+    expect((await fx.as.viewer.get('/api/v1/testexecution/automation-results?testCaseId=bad')).status).toBe(400);
+
+    const other = await createRbacProject('resultsb', '/api/v1/testexecution');
+    try {
+      const outside = await other.as.admin.get(`/api/v1/testexecution/automation-results?testCaseId=${testCaseId}`);
+      expect(outside.status).toBe(200);
+      expect(outside.data.data).toEqual([]);
+    } finally {
+      await other.cleanup();
+    }
+  });
 });

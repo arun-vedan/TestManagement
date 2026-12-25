@@ -24,6 +24,7 @@ const {
 // one now that real multi-project data exists here too.
 const TestExecution = require('../models/TestExecution');
 const { stripAutomationFields } = require('../lib/automationResult');
+const automationResults = require('../lib/automationResults');
 
 const logger = createLogger('testPlanExecutionService');
 
@@ -839,4 +840,14 @@ exports.bulkDeleteTestExecutions = asyncHandler(async (req, res, next) => {
   }
 
   res.status(200).json({ success: true, policy: 'all-or-nothing', deleted: found.length });
+});
+
+// RS-02: GET /api/v1/testexecution/automation-results?testCaseId=TC-n -- this
+// case's automated rows across the project's runs, newest first.
+exports.getAutomationResults = asyncHandler(async (req, res, next) => {
+  const q = automationResults.parseQuery(req.query);
+  if (q.error) return next(new ErrorResponse(q.error, 400));
+  const docs = await TestExecution.aggregate(automationResults.buildPipeline(req.projectScope.projectId, q.testCaseId, q.limit));
+  const data = docs.map(automationResults.toResult);
+  res.status(200).json({ success: true, count: data.length, data });
 });

@@ -12,7 +12,8 @@ const {
   updateAttachment,
   wildcardSearch,
   bulkUpdateTestExecutions,
-  bulkDeleteTestExecutions
+  bulkDeleteTestExecutions,
+  getAutomationResults
 } = require('../controllers/testexecution');
 const { ingestResults } = require('../controllers/ingest');
 
@@ -66,6 +67,8 @@ router
     ingestResults
   );
 
+// RS-02 -- literal sub-route, so it sits ahead of '/:id' with the others.
+router.route('/automation-results').get(keycloak.protect(), requireProjectScope(), authorize('read'), getAutomationResults)
 router.route('/getexecutiontc').get(keycloak.protect(), requireProjectScope(), authorize('read'), getExecutionTestCaseDetails)
 router.route('/updateteststep').put(keycloak.protect(), requireProjectScope(), authorize('write'), updateTestStep)
 router.route('/updateattachment').put(keycloak.protect(), requireProjectScope(), authorize('write'), updateAttachment)

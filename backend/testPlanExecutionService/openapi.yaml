@@ -404,6 +404,28 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized401Kong' }
         '403': { $ref: '#/components/responses/Forbidden403' }
         '404': { $ref: '#/components/responses/NotFound404' }
+  /api/v1/testexecution/automation-results:
+    get:
+      summary: A test case's automated results across the project's runs, newest first (RS-02)
+      parameters:
+        - $ref: '#/components/parameters/XProjectId'
+        - { name: testCaseId, in: query, required: true, schema: { type: string, pattern: '^TC-[0-9]+$' } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 }, description: Out-of-range values become 20. }
+      responses:
+        '200':
+          description: One entry per automated row (runId, runName, status, automationJobId, automationVersion, environmentName, runnerId, browser, startedAt, finishedAt, durationMs, errorMessage, automationSteps).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { success: { type: boolean, enum: [true] }, count: { type: integer }, data: { type: array, items: { type: object } } }
+        '400':
+          description: testCaseId is missing or not a test case id.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized401Kong' }
+        '403': { $ref: '#/components/responses/Forbidden403' }
   /api/v1/testexecution/getexecutiontc:
     get:
       summary: Enrich and return a TestCases[] entry's full detail from testRepoService (tenant-scoped, WP-021b)
