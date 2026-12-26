@@ -126,6 +126,7 @@ describe('POST /jobs/claim', () => {
     expect(resp.status).toBe(200);
     expect(resp.body.data).toEqual({
       jobId: older.jobId,
+      kind: 'run',
       spec: loginJob().spec,
       elements: loginClaim().elements,
       env: loginClaim().env,
@@ -462,5 +463,142 @@ describe('a finished stored test waits to be published (RS-01 outbox)', () => {
     clock = new Date('2026-12-19T10:06:00Z');
     await claim(app, token);
     expect(jobs.docs.map((d) => [d.status, d.resultState])).toEqual([['error', 'pending'], ['error', undefined]]);
+  });
+});
+
+// RC-01 / RC-05: record jobs go to the one runner the user picked, report the
+// steps they record, and complete with the recording (base64 JSON).
+describe('record jobs', () => {
+  const recordFields = (runnerId) => ({
+    kind: 'record',
+    targetRunnerId: runnerId,
+    testCaseId: 'TC-1',
+    record: { application: 'web-shop', url: 'https://shop.test', insertAfter: 1, baseVersion: 2 }
+  });
+  const encode = (obj) => Buffer.from(JSON.stringify(obj), 'utf8').toString('base64');
+  const recording = () => ({
+    spec: { spec: 'srckube/v1', testCase: 'TC-1', application: 'web-shop', steps: [{ open: { url: '${env.baseUrl}/login' } }, { click: { element: 'Login.SignIn' } }] },
+    newElements: [{ page: 'Login', name: 'SignIn', locators: [{ strategy: 'role', value: 'button', name: 'Sign in' }] }],
+    samples: [{ column: 'email', value: 'ann@example.com < 3' }],
+    notes: ['not recorded yet: dialog'],
+    fragile: []
+  });
+
+  test('only the target runner can claim a record job; other runners still get run jobs', async () => {
+    const { app, runners, jobs } = buildApp();
+    const { runner: mine, token: myToken } = await addRunner(runners);
+    const { token: otherToken } = await addRunner(runners);
+    await addJob(jobs, { ...recordFields(mine.runnerId), queuedAt: new Date(Date.now() - 1000) });
+    await addJob(jobs);
+    const other = await claim(app, otherToken);
+    expect(other.status).toBe(200);
+    expect(other.body.data.kind).toBe('run');
+    const own = await claim(app, myToken);
+    expect(own.body.data).toMatchObject({ kind: 'record', testCaseId: 'TC-1', record: { application: 'web-shop', url: 'https://shop.test', insertAfter: 1, baseVersion: 2 } });
+  });
+
+  test('a record job aimed at another runner is never handed out', async () => {
+    const { app, runners, jobs } = buildApp();
+    const { token } = await addRunner(runners);
+    await addJob(jobs, recordFields('RNR-999'));
+    expect((await claim(app, token)).status).toBe(204);
+  });
+
+  test('progress lines are kept (at most 500), keep the job alive, and answer stop and cancel', async () => {
+    let t = new Date('2026-12-26T10:00:00Z');
+    const { app, runners, jobs } = buildApp({ now: () => t });
+    const { runner, token } = await addRunner(runners);
+    const job = await addJob(jobs, recordFields(runner.runnerId));
+    await claim(app, token);
+    t = new Date('2026-12-26T10:04:00Z');
+    const first = await request(app).post(`/api/v1/agent/jobs/${job.jobId}/recording`).set(as(token)).send({ lines: ['1. Open ${env.baseUrl}/login', '2. Click Login.SignIn'] });
+    expect(first.status).toBe(200);
+    expect(first.body.data).toEqual({ stop: false, cancel: false });
+    let stored = jobs.docs.find((d) => d.jobId === job.jobId);
+    expect(Array.from(stored.recordedLines)).toEqual(['1. Open ${env.baseUrl}/login', '2. Click Login.SignIn']);
+    expect(stored.lastReportAt.toISOString()).toBe('2026-12-26T10:04:00.000Z');
+    await request(app).post(`/api/v1/agent/jobs/${job.jobId}/recording`).set(as(token)).send({ lines: Array.from({ length: 50 }, (_v, i) => `l${i}`) });
+    for (let i = 0; i < 10; i += 1) await request(app).post(`/api/v1/agent/jobs/${job.jobId}/recording`).set(as(token)).send({ lines: Array.from({ length: 50 }, (_v, j) => `m${i}-${j}`) });
+    stored = jobs.docs.find((d) => d.jobId === job.jobId);
+    expect(stored.recordedLines).toHaveLength(500);
+    expect(stored.recordedLines[499]).toBe('m9-49');
+    stored.stopRequested = true;
+    const stop = await request(app).post(`/api/v1/agent/jobs/${job.jobId}/recording`).set(as(token)).send({});
+    expect(stop.body.data).toEqual({ stop: true, cancel: false });
+  });
+
+  test('progress is refused for bad lines, for run jobs and for another runner', async () => {
+    const { app, runners, jobs } = buildApp();
+    const { runner, token } = await addRunner(runners);
+    const { token: otherToken } = await addRunner(runners);
+    const job = await addJob(jobs, recordFields(runner.runnerId));
+    await claim(app, token);
+    expect((await request(app).post(`/api/v1/agent/jobs/${job.jobId}/recording`).set(as(token)).send({ lines: 'x' })).status).toBe(400);
+    expect((await request(app).post(`/api/v1/agent/jobs/${job.jobId}/recording`).set(as(token)).send({ lines: ['x'.repeat(501)] })).status).toBe(400);
+    expect((await request(app).post(`/api/v1/agent/jobs/${job.jobId}/recording`).set(as(otherToken)).send({ lines: [] })).status).toBe(409);
+    const run = await addJob(jobs);
+    await claim(app, otherToken);
+    expect((await request(app).post(`/api/v1/agent/jobs/${run.jobId}/recording`).set(as(otherToken)).send({ lines: [] })).status).toBe(409);
+  });
+
+  test('completes with the decoded recording, typed text intact, and never as a test result', async () => {
+    const onFinished = jest.fn();
+    const { app, runners, jobs } = buildApp({ onFinished });
+    const { runner, token } = await addRunner(runners);
+    const job = await addJob(jobs, recordFields(runner.runnerId));
+    await claim(app, token);
+    const resp = await request(app).post(`/api/v1/agent/jobs/${job.jobId}/complete`).set(as(token)).send({ status: 'passed', recordingBase64: encode(recording()) });
+    expect(resp.status).toBe(200);
+    const stored = jobs.docs.find((d) => d.jobId === job.jobId);
+    expect(stored.status).toBe('passed');
+    expect(stored.recording).toEqual(recording());
+    expect(stored.resultState).toBeUndefined();
+    expect(onFinished).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['no recording', {}, /recording/],
+    ['not base64 JSON', { recordingBase64: 'not json!' }, /recording/],
+    ['an invalid spec', { recordingBase64: encode({ ...recording(), spec: { spec: 'srckube/v1', steps: [{ bogus: {} }] } }) }, /spec/],
+    ['a bad element name', { recordingBase64: encode({ ...recording(), newElements: [{ page: 'Log in', name: 'X', locators: [{ strategy: 'css', value: '#x' }] }] }) }, /newElements/],
+    ['an element without locators', { recordingBase64: encode({ ...recording(), newElements: [{ page: 'Login', name: 'X', locators: [] }] }) }, /newElements/],
+    ['a bad column', { recordingBase64: encode({ ...recording(), samples: [{ column: 'e-mail', value: 'x' }] }) }, /samples/]
+  ])('a passed record job with %s is 400', async (_label, body, message) => {
+    const { app, runners, jobs } = buildApp();
+    const { runner, token } = await addRunner(runners);
+    const job = await addJob(jobs, recordFields(runner.runnerId));
+    await claim(app, token);
+    const resp = await request(app).post(`/api/v1/agent/jobs/${job.jobId}/complete`).set(as(token)).send({ status: 'passed', ...body });
+    expect(resp.status).toBe(400);
+    expect(resp.body.error).toMatch(message);
+  });
+
+  test('an errored record job needs no recording; a cancelled one keeps none', async () => {
+    const { app, runners, jobs } = buildApp();
+    const { runner, token } = await addRunner(runners);
+    const a = await addJob(jobs, recordFields(runner.runnerId));
+    await claim(app, token);
+    const err = await request(app).post(`/api/v1/agent/jobs/${a.jobId}/complete`).set(as(token)).send({ status: 'error', error: { kind: 'error', message: 'Step 1 could not be replayed: timeout' } });
+    expect(err.status).toBe(200);
+    const b = await addJob(jobs, recordFields(runner.runnerId));
+    await claim(app, token);
+    jobs.docs.find((d) => d.jobId === b.jobId).cancelRequested = true;
+    await request(app).post(`/api/v1/agent/jobs/${b.jobId}/complete`).set(as(token)).send({ status: 'passed', recordingBase64: encode(recording()) });
+    const stored = jobs.docs.find((d) => d.jobId === b.jobId);
+    expect(stored.status).toBe('cancelled');
+    expect(stored.recording).toBeUndefined();
+  });
+
+  test('a record job whose runner went quiet expires without a test result', async () => {
+    let t = new Date('2026-12-26T10:00:00Z');
+    const { app, runners, jobs } = buildApp({ now: () => t });
+    const { runner, token } = await addRunner(runners);
+    const job = await addJob(jobs, recordFields(runner.runnerId));
+    await claim(app, token);
+    t = new Date('2026-12-26T10:30:00Z');
+    await claim(app, token);
+    const stored = jobs.docs.find((d) => d.jobId === job.jobId);
+    expect(stored.status).toBe('error');
+    expect(stored.resultState).toBeUndefined();
   });
 });

@@ -9,7 +9,8 @@ async function expireStale(Job, filter, now = new Date()) {
   const stale = { ...filter, status: 'running', lastReportAt: { $lt: new Date(now.getTime() - STALE_MS) } };
   const expired = { status: 'error', error: { kind: 'error', message: STALE_MESSAGE }, finishedAt: now };
   // RS-01: a stored test's result is recorded even when its runner vanished.
-  await Job.updateMany({ ...stale, testCaseId: { $exists: true } }, { ...expired, resultState: 'pending' });
+  // A recording (RC-01) is not a test result: it records nothing.
+  await Job.updateMany({ ...stale, testCaseId: { $exists: true }, kind: { $ne: 'record' } }, { ...expired, resultState: 'pending' });
   await Job.updateMany(stale, expired);
 }
 

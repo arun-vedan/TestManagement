@@ -62,6 +62,20 @@ describe('resolveElements', () => {
   });
 });
 
+describe('listElements (RC-01)', () => {
+  test("lists the application's elements from objectRepo as { name, locators } with the caller token", async () => {
+    const rows = [{ page: 'Login', name: 'Email', locators: [{ strategy: 'label', value: 'Email' }], elementId: 'EL-1' }];
+    const { calls, request } = fakeRequest(() => ({ status: 200, data: { data: rows } }));
+    expect(await createClients({ request, env }).listElements(req, 'web shop')).toEqual([{ name: 'Login.Email', locators: [{ strategy: 'label', value: 'Email' }] }]);
+    expect(calls[0]).toMatchObject({ method: 'get', url: 'http://objectrepo:3000/api/v1/objectrepo/elements?application=web%20shop', headers: { Authorization: 'Bearer user-token' } });
+  });
+
+  test('a failure is 502 naming objectRepoService', async () => {
+    const c = createClients({ request: async () => { throw httpError(500); }, env });
+    await expect(c.listElements(req, 'a')).rejects.toMatchObject({ service: 'objectRepoService', status: 502 });
+  });
+});
+
 describe('getEnvironment (AM-16)', () => {
   const ENV_ID = '65a1b2c3d4e5f60718293a4b';
   const withRelease = { ...env, releaseService: 'releaseservice:3000' };

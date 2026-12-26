@@ -39,6 +39,7 @@ const Job = require('./models/job');
 const EnvironmentSettings = require('./models/environmentSettings');
 const { createRunnersRouter } = require('./routes/runners');
 const { createJobsRouter } = require('./routes/jobs');
+const { createRecordingsRouter, RECORDINGS_PATH } = require('./routes/recordings');
 const { createAgentRouter } = require('./routes/agent');
 const {
   createEnvironmentSettingsRouter,
@@ -118,6 +119,22 @@ app.use(
     scope: requireProjectScope,
     authorizeFn: authorize,
     Job,
+    EnvironmentSettings,
+    nextSequence: () => getNextSequence(Job.db, 'job'),
+    auditFn: audit,
+    clients
+  })
+);
+
+// RC-01 / RC-05: recording from a test case, as record jobs aimed at one runner.
+app.use(
+  RECORDINGS_PATH,
+  createRecordingsRouter({
+    protect: () => keycloak.protect(),
+    scope: requireProjectScope,
+    authorizeFn: authorize,
+    Job,
+    Runner,
     EnvironmentSettings,
     nextSequence: () => getNextSequence(Job.db, 'job'),
     auditFn: audit,

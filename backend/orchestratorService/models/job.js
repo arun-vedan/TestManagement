@@ -78,6 +78,24 @@ const jobSchema = new mongoose.Schema(
     // Whether the environment was protected when the job was queued. If it is
     // protected later, the job was never checked for it: its secrets stay sealed.
     protectedAtQueue: { type: Boolean },
+    // RC-01 / RC-05: 'record' jobs open a recorder on one runner the user
+    // picked (targetRunnerId) and hand back what was recorded; they are never
+    // a test result. Run jobs have no target: any capable runner may claim them.
+    kind: { type: String, enum: ['run', 'record'], default: 'run' },
+    targetRunnerId: { type: String, default: null },
+    record: {
+      type: new mongoose.Schema(
+        { application: { type: String }, url: { type: String }, insertAfter: { type: Number }, baseVersion: { type: Number } },
+        { _id: false }
+      ),
+      default: undefined
+    },
+    // The step sentences the recorder reported so far, for the live view.
+    recordedLines: { type: [String], default: undefined },
+    // The recorder's result: { spec, newElements, samples, notes, fragile }.
+    // Lists throughout: element and column names never become keys.
+    recording: { type: mongoose.Schema.Types.Mixed, default: undefined },
+    stopRequested: { type: Boolean, default: false },
     // Derived on create, never taken from a request body (EX-07).
     requiredCapabilities: { type: [String], default: [] },
     runnerId: { type: String, default: null },

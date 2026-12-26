@@ -1833,11 +1833,13 @@ services:
         claims_to_verify:
         - exp
   # EX-05 -- the job queue, for people: strict jwt like every Keycloak route.
+  # RC-01 -- recordings are record jobs, on the same terms.
   - https_redirect_status_code: 426
     name: orchestratorJobsRoute
     path_handling: v0
     paths:
     - /api/v1/jobs
+    - /api/v1/recordings
     preserve_host: false
     protocols:
     - http

@@ -64,6 +64,16 @@ function createClients({ request = requestWithRetry, env = process.env } = {}) {
       return resp.data.data;
     },
 
+    /** RC-01: every element of the application in the caller's project, as { name: "Page.Name", locators }. */
+    async listElements(req, application) {
+      const resp = await call('objectRepoService', {
+        method: 'get',
+        path: `/api/v1/objectrepo/elements?application=${encodeURIComponent(application)}`,
+        headers: forwardHeaders(req)
+      });
+      return resp.data.data.map((e) => ({ name: `${e.page}.${e.name}`, locators: e.locators }));
+    },
+
     /** AM-16: { id, name, url } of a releaseService environment in the caller's project, or null. */
     async getEnvironment(req, environmentId) {
       const resp = await call(

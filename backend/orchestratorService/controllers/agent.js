@@ -7,6 +7,7 @@
 const { ErrorResponse, asyncHandler } = require('@srckube/service-core');
 const { expireStale } = require('../lib/stale');
 const { secretContext } = require('../lib/environmentSettings');
+const { decodeRecording } = require('../lib/recording');
 
 // Stored as lists (names contain dots); the agent gets maps keyed by name.
 const toMap = (list, key) => Object.fromEntries(list.map((x) => [x.name, x[key]]));
@@ -65,6 +66,8 @@ function createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs = 250
       {
         projectId: runner.projectId,
         status: 'queued',
+        // RC-01: a record job goes only to the runner the user picked.
+        targetRunnerId: { $in: [null, runner.runnerId] },
         requiredCapabilities: { $not: { $elemMatch: { $nin: [...runner.capabilities] } } }
       },
       { status: 'running', runnerId: runner.runnerId, startedAt: at, lastReportAt: at },
@@ -102,10 +105,20 @@ function createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs = 250
         return undefined;
       }
       if (job) {
-        const { jobId, spec, elements, env, data, browser, secretNames } = job.toJSON();
+        const { jobId, spec, elements, env, data, browser, secretNames, kind, record, testCaseId } = job.toJSON();
         return res.status(200).json({
           success: true,
-          data: { jobId, spec, elements: toMap(elements, 'locators'), env: toMap(env, 'value'), data: toMap(data, 'value'), browser, secretNames: secretNames || [] }
+          data: {
+            jobId,
+            kind: kind || 'run',
+            spec,
+            elements: toMap(elements, 'locators'),
+            env: toMap(env, 'value'),
+            data: toMap(data, 'value'),
+            browser,
+            secretNames: secretNames || [],
+            ...(kind === 'record' ? { record, testCaseId } : {})
+          }
         });
       }
       const left = deadline - Date.now();
@@ -140,6 +153,15 @@ function createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs = 250
     if (!current) return next(notRunning(req.params.jobId));
     // A user's cancel wins over what the agent reports, except a real error.
     const status = current.cancelRequested && body.status !== 'error' ? 'cancelled' : body.status;
+    const isRecord = current.kind === 'record';
+    // RC-01: a finished recording brings what was recorded, base64 JSON so the
+    // security stack cannot alter a recorded "<" or a dotted key.
+    let recording;
+    if (isRecord && status === 'passed') {
+      const decoded = decodeRecording(body.recordingBase64);
+      if (decoded.error) return next(new ErrorResponse(decoded.error, 400));
+      recording = decoded.recording;
+    }
     const at = now();
     const job = await Job.findOneAndUpdate(
       owned(req),
@@ -152,13 +174,31 @@ function createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs = 250
         // RS-01: a stored test's result goes to its run through the outbox. A
         // cancelled one does not: the person stopped it, and a No Run would
         // replace the case's last real verdict. Its steps stay on the job.
-        ...(current.testCaseId && status !== 'cancelled' ? { resultState: 'pending' } : {})
+        ...(current.testCaseId && !isRecord && status !== 'cancelled' ? { resultState: 'pending' } : {}),
+        ...(recording ? { recording } : {})
       },
       { new: true }
     );
     if (!job) return next(notRunning(req.params.jobId));
     if (job.resultState === 'pending' && onFinished) onFinished();
     res.status(200).json({ success: true, data: job });
+  });
+
+  // RC-01: the recorder's live step lines (the last 500 kept). Answers whether
+  // the user pressed Stop (keep what was recorded) or Discard (cancel).
+  const MAX_LINES = 500;
+  const recordProgress = asyncHandler(async (req, res, next) => {
+    if (!JOB_ID_RE.test(req.params.jobId)) return next(notRunning(req.params.jobId));
+    const lines = (req.body || {}).lines === undefined ? [] : req.body.lines;
+    if (!Array.isArray(lines) || lines.length > 50 || !lines.every((l) => typeof l === 'string' && l.length <= 500)) {
+      return next(new ErrorResponse('lines must be a list of at most 50 texts of at most 500 characters', 400));
+    }
+    const job = await Job.findOne({ ...owned(req), kind: 'record' });
+    if (!job) return next(notRunning(req.params.jobId));
+    const kept = [...(job.recordedLines || []), ...lines].slice(-MAX_LINES);
+    const updated = await Job.findOneAndUpdate({ ...owned(req), kind: 'record' }, { recordedLines: kept, lastReportAt: now() }, { new: true });
+    if (!updated) return next(notRunning(req.params.jobId));
+    res.status(200).json({ success: true, data: { stop: Boolean(updated.stopRequested), cancel: Boolean(updated.cancelRequested) } });
   });
 
   // AM-16: the job's environment secrets, for the runner running it, now.
@@ -189,7 +229,7 @@ function createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs = 250
     res.status(200).json({ success: true, data: { secrets: out } });
   });
 
-  return { heartbeat, claim, reportStep, complete, secrets };
+  return { heartbeat, claim, reportStep, complete, secrets, recordProgress };
 }
 
 module.exports = { createAgentControllers };

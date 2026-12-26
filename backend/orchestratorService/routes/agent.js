@@ -14,6 +14,7 @@ function createAgentRouter({ requireRunner, Job, EnvironmentSettings, crypto, po
   router.post('/jobs/:jobId/steps', c.reportStep);
   router.post('/jobs/:jobId/complete', c.complete);
   router.post('/jobs/:jobId/secrets', c.secrets);
+  router.post('/jobs/:jobId/recording', c.recordProgress);
   return router;
 }
 
