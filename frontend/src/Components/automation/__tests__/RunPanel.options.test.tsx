@@ -56,6 +56,7 @@ describe('RunPanel run options', () => {
         (listBatch as jest.Mock).mockResolvedValue([it2(0, { status: 'passed' }), it2(1, { status: 'failed', error: { kind: 'assertion', message: 'nope' } })]);
         const { onFinished } = renderPanel();
         expect(screen.getByRole('combobox', { name: /Data/ })).toHaveTextContent('All 2 rows');
+        expect(screen.getByRole('combobox', { name: /Record results in/ })).toHaveTextContent('A new run');
         await pick(/Browser/, 'Firefox');
         fireEvent.click(screen.getByRole('checkbox', { name: 'Show the browser' }));
         await pick(/Record results in/, /Run-41/);

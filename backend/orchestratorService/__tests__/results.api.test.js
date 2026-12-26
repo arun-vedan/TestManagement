@@ -247,11 +247,18 @@ describe('automated results land on test cases (RS-01, live)', () => {
   // PB-06: a data-driven run. Each dataset row is its own job and its own
   // iteration row, all in one run; a named run gets its missing iteration rows.
   it('runs each dataset row as its own iteration of one run, with its data values', async () => {
+    // Its own test case, so nothing earlier in this file can disturb it.
+    const tc = await fx.owner.post('/api/v1/testrepo', { TestCaseSummary: 'PB-06 live data rows', TestCaseDescription: 'x' });
+    expect(tc.status).toBe(201);
+    const caseId = tc.data.data.TestCaseId;
+    const caseMongoId = tc.data.data._id;
+    expect((await fx.owner.post(`/api/v1/automation/tests/${caseId}/versions`, { spec: { ...loginJob().spec, testCase: caseId, application: app }, baseVersion: 0 })).status).toBe(201);
     const ds = await fx.owner.post('/api/v1/dataset', { title: 'PB-06 live logins', columns: ['email'], rows: [['ann@example.com'], ['bob@example.com']] });
     expect(ds.status).toBe(201);
     try {
-      expect((await fx.owner.put(`/api/v1/testrepo/${testCaseMongoId}`, { datasetId: ds.data.data._id })).status).toBe(200);
-      const queued = await fx.owner.post('/api/v1/jobs', { testCaseId, env, dataRows: 'all' });
+      const bound = await fx.owner.put(`/api/v1/testrepo/${caseMongoId}`, { datasetId: ds.data.data._id });
+      expect([bound.status, bound.data && bound.data.error]).toEqual([200, undefined]);
+      const queued = await fx.owner.post('/api/v1/jobs', { testCaseId: caseId, env, dataRows: 'all' });
       expect(queued.status).toBe(201);
       expect(queued.data.jobs).toHaveLength(2);
       const batchId = queued.data.batchId;
@@ -275,11 +282,11 @@ describe('automated results land on test cases (RS-01, live)', () => {
         [0, 'Pass', 'ann@example.com'],
         [1, 'Fail', 'bob@example.com']
       ]);
-      const forCase = await fx.as.viewer.get(`/api/v1/testexecution/runs-for-case?testCaseId=${testCaseId}`);
+      const forCase = await fx.as.viewer.get(`/api/v1/testexecution/runs-for-case?testCaseId=${caseId}`);
       expect(forCase.status).toBe(200);
       expect(forCase.data.data.find((r) => r.runId === run._id)).toMatchObject({ iterations: [0, 1], source: 'automation' });
     } finally {
-      await fx.owner.put(`/api/v1/testrepo/${testCaseMongoId}`, { datasetId: null });
+      await fx.owner.delete(`/api/v1/testrepo/${caseMongoId}`);
       await fx.owner.delete(`/api/v1/dataset/${ds.data.data._id}`);
     }
   });

@@ -88,7 +88,8 @@ export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, 
     const [browser, setBrowser] = useState<Browser>('chromium');
     const [headed, setHeaded] = useState(false);
     const [dataChoice, setDataChoice] = useState('all');
-    const [targetRun, setTargetRun] = useState('');
+    // 'new' rather than '': MUI shows nothing for an empty-string option.
+    const [targetRun, setTargetRun] = useState('new');
     const [moreOptions, setMoreOptions] = useState(false);
     const [viewport, setViewport] = useState('');
     const [locale, setLocale] = useState('');
@@ -174,7 +175,7 @@ export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, 
                 browser,
                 ...(headed ? { headed: true } : {}),
                 ...(hasData && dataChoice !== 'none' ? { dataRows: dataChoice === 'all' ? ('all' as const) : [Number(dataChoice.slice(4))] } : {}),
-                ...(targetRun ? { testExecutionId: targetRun } : {}),
+                ...(targetRun !== 'new' ? { testExecutionId: targetRun } : {}),
                 ...(size ? { viewport: size } : {}),
                 ...(locale.trim() ? { locale: locale.trim() } : {})
             });
@@ -272,7 +273,7 @@ export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, 
                     </TextField>
                 ) : null}
                 <TextField select size="small" label="Record results in" value={targetRun} onChange={(e) => setTargetRun(e.target.value)} sx={{ minWidth: 200 }} disabled={Boolean(active)}>
-                    <MenuItem value="">A new run</MenuItem>
+                    <MenuItem value="new">A new run</MenuItem>
                     {(runsForCase.data ?? []).filter((r) => r.source !== 'automation').map((r) => (
                         <MenuItem key={r.runId} value={r.runId}>
                             {r.runName}
