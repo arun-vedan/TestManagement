@@ -74,7 +74,7 @@ function fakeClients({ versions = { 'TC-1': { 1: loginSpec(), 2: loginSpec() } }
   };
 }
 
-function buildApp({ projectId = 7, role = 'admin', store = memoryStore(Job), now, clients = fakeClients(), settings = memoryStore(EnvironmentSettings) } = {}) {
+function buildApp({ projectId = 7, role = 'admin', store = memoryStore(Job), now, clients = fakeClients(), settings = memoryStore(EnvironmentSettings), nextSequence } = {}) {
   const order = [];
   const audits = [];
   let seq = store.docs.length;
@@ -96,7 +96,7 @@ function buildApp({ projectId = 7, role = 'admin', store = memoryStore(Job), now
     },
     Job: store,
     EnvironmentSettings: settings,
-    nextSequence: async () => ++seq,
+    nextSequence: nextSequence || (async () => ++seq),
     auditFn: async (req, details) => void audits.push(details),
     clients,
     now
@@ -776,6 +776,25 @@ describe('data rows and run options (PB-06, PB-04)', () => {
     await queue(app, { testCaseId: 'TC-1', env, data: [{ name: 'email', value: 'x' }] });
     const list = await request(app).get(`/api/v1/jobs?batchId=${made.body.batchId}`);
     expect(list.body.data.map((j) => j.iterationIndex).sort()).toEqual([0, 1, 2]);
+  });
+});
+
+describe('a batch that fails part way (review I5)', () => {
+  test('leaves no claimable job behind: the ones already queued are cancelled', async () => {
+    let n = 0;
+    const store = memoryStore(Job);
+    const { app } = buildApp({
+      store,
+      nextSequence: async () => {
+        n += 1;
+        if (n === 2) throw new Error('sequence store down');
+        return n;
+      }
+    });
+    const resp = await queue(app, { testCaseId: 'TC-1', env: [{ name: 'baseUrl', value: 'http://x' }], dataRows: 'all' });
+    expect(resp.status).toBe(500);
+    expect(store.docs.filter((j) => j.status === 'queued')).toHaveLength(0);
+    expect(store.docs.every((j) => j.status === 'cancelled')).toBe(true);
   });
 });
 

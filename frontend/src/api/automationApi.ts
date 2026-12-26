@@ -91,6 +91,8 @@ export interface Runner {
     runnerId: string;
     name: string;
     kind?: 'local' | 'self-hosted';
+    /** EX-07 routing tags, such as browser:firefox. */
+    capabilities?: string[];
     /** Who registered it (Keycloak sub). */
     createdBy?: string;
     status: 'registered' | 'online' | 'offline';

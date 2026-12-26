@@ -587,8 +587,15 @@ exports.getExecutionTestCaseDetails = asyncHandler(async (req, res, next) => {
         const stubFields = testCase.toObject();
         delete stubFields._id;
 
+        // PB-06 (review C1): an automated batch may already have added rows for
+        // some iterations; enrich only the iterations that have none, so no
+        // (TestCaseId, iterationIndex) pair is ever stored twice.
+        const present = new Set(
+          execution.TestCases.filter((tc) => tc.TestCaseId === tcid && tc !== testCase).map((tc) => tc.iterationIndex ?? 0)
+        );
         const rowsToAppend = [];
         for (let i = 0; i < dataset.rows.length; i += 1) {
+          if (i > 0 && present.has(i)) continue;
           // eslint-disable-next-line no-await-in-loop
           const substitutedResp = await requestWithRetry({
             method: 'get',

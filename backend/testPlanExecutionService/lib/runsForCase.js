@@ -16,7 +16,8 @@ function parseQuery(query) {
 
 function buildPipeline(projectId, testCaseId, limit) {
   return [
-    { $match: { projectId, 'TestCases.TestCaseId': testCaseId } },
+    // Runs a person made (or CI ingested); automation's own runs are not offered as targets.
+    { $match: { projectId, 'TestCases.TestCaseId': testCaseId, source: { $ne: 'automation' } } },
     { $sort: { createdAt: -1, _id: -1 } },
     { $limit: limit },
     {

@@ -119,7 +119,7 @@ export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, 
     });
     // PB-06: a data-driven run is a batch, one job per row.
     const batchQuery = useQuery({
-        queryKey: ['automation', 'batch', batchId],
+        queryKey: ['automation', projectId, 'batch', batchId],
         queryFn: () => listBatch(batchId as string),
         enabled: Boolean(batchId),
         refetchInterval: (q) => {
@@ -148,7 +148,10 @@ export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, 
     }, [job, onFinished, batchId, batchDone, iterations]);
 
     const unavailable = runners.isError && isUnavailable(runners.error);
-    const runnerReady = (runners.data ?? []).some((r) => r.status === 'online' && r.lastSeenAt && Date.now() - new Date(r.lastSeenAt).getTime() < RUNNER_FRESH_MS);
+    const freshRunners = (runners.data ?? []).filter((r) => r.status === 'online' && r.lastSeenAt && Date.now() - new Date(r.lastSeenAt).getTime() < RUNNER_FRESH_MS);
+    const runnerReady = freshRunners.length > 0;
+    // Review I4: jobs need browser:<name>; say so when no online runner has it.
+    const browserReady = freshRunners.some((r) => !r.capabilities || r.capabilities.includes(`browser:${browser}`));
 
     const chooseEnvironment = (id: string) => {
         setEnvironmentId(id);
@@ -302,19 +305,24 @@ export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, 
             </Stack>
             <Collapse in={moreOptions}>
                 <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-                    <TextField select size="small" label="Viewport" value={viewport} onChange={(e) => setViewport(e.target.value)} sx={{ minWidth: 220 }}>
+                    <TextField select size="small" label="Viewport" value={viewport} onChange={(e) => setViewport(e.target.value)} sx={{ minWidth: 220 }} disabled={Boolean(active)}>
                         {VIEWPORTS.map((v) => (
                             <MenuItem key={v.value} value={v.value}>
                                 {v.label}
                             </MenuItem>
                         ))}
                     </TextField>
-                    <TextField size="small" label="Locale" placeholder="e.g. en-GB" value={locale} onChange={(e) => setLocale(e.target.value)} sx={{ width: 140 }} />
+                    <TextField size="small" label="Locale" placeholder="e.g. en-GB" value={locale} onChange={(e) => setLocale(e.target.value)} sx={{ width: 140 }} disabled={Boolean(active)} />
                 </Stack>
             </Collapse>
             {runners.isSuccess && !runnerReady ? (
                 <Alert severity="warning" sx={{ mt: 1 }}>
                     No runner is online: start the srckube agent on a machine that can reach the app
+                </Alert>
+            ) : null}
+            {runnerReady && !browserReady ? (
+                <Alert severity="warning" sx={{ mt: 1 }}>
+                    {`No online runner can run ${BROWSERS.find((b) => b.value === browser)?.label}: the run will wait until one with browser:${browser} connects`}
                 </Alert>
             ) : null}
             {actionError ? (

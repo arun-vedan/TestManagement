@@ -71,3 +71,17 @@ from the app at all: the orchestrator refused it with "No value for data.email".
 4. **Headed runs are a run setting**, honoured only by a runner with a display. A pool runner without one fails the
    job with the browser's error. Cost if wrong: a confusing failure on headless servers until capability tags
    (slice 8) can route `display` jobs.
+
+## Changes after the browser check and the whole-branch review (2026-12-26)
+- **Browser check:** "Record results in" showed a blank box (MUI shows nothing for an empty-string option); its
+  default is now a real "A new run" value.
+- **Review C1:** a batch could add iteration rows to a run nobody had opened; opening the case then made first-open
+  enrichment push the same iterations again (duplicate rows). Enrichment now skips iterations that already have a row.
+- **Review I2:** runs-for-case returned the 20 newest runs including automation's own, filtered after the limit, so
+  manual runs vanished from the picker. Automation runs are now excluded in the query.
+- **Review I3:** the consumer's new paths now have unit tests against a fake model: concurrent first iterations,
+  redelivery, a version conflict, named runs, a single job, and a duplicate key on another index.
+- **Review I4:** picking a browser no online runner has now warns that the run will wait for one with `browser:<name>`.
+- **Review I5:** a batch is all or nothing: if queueing fails part way, the jobs already queued are cancelled.
+- Minors fixed: the batch run's duplicate-key retry only applies to the batch index; the batch query is keyed by
+  project; viewport and locale are disabled while a run is active.

@@ -46,7 +46,7 @@ beforeEach(() => {
     jest.clearAllMocks();
     (getEnvironments as jest.Mock).mockResolvedValue([]);
     (listRunEnvironments as jest.Mock).mockResolvedValue([]);
-    (listRunners as jest.Mock).mockResolvedValue([{ runnerId: 'RNR-1', name: 'pool', status: 'online', lastSeenAt: new Date().toISOString() }]);
+    (listRunners as jest.Mock).mockResolvedValue([{ runnerId: 'RNR-1', name: 'pool', status: 'online', lastSeenAt: new Date().toISOString(), capabilities: ['engine:playwright', 'browser:chromium', 'browser:firefox'] }]);
     (getRunsForCase as jest.Mock).mockResolvedValue([{ runId: 'r'.repeat(24), runName: 'Run-41', source: 'ui', iterations: [0] }]);
 });
 
@@ -96,4 +96,14 @@ describe('RunPanel run options', () => {
         renderPanel();
         expect(screen.getByText(/Runs version 3 in Chromium/)).toBeInTheDocument();
     });
+
+    it('warns when no online runner can run the chosen browser (review I4)', async () => {
+        renderPanel();
+        await screen.findByRole('combobox', { name: /Browser/ });
+        await pick(/Browser/, 'Firefox');
+        expect(screen.queryByText(/No online runner can run/)).not.toBeInTheDocument();
+        await pick(/Browser/, /WebKit/);
+        expect(await screen.findByText('No online runner can run WebKit (Safari): the run will wait until one with browser:webkit connects')).toBeInTheDocument();
+    });
 });
+

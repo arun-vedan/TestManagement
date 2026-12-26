@@ -239,12 +239,24 @@ function createJobControllers({ Job, EnvironmentSettings, nextSequence, auditFn,
     const sub = actor(req);
     const createdJobs = [];
     let batchId;
-    for (let i = 0; i < jobs.length; i += 1) {
-      const it = iterations[i];
-      const job = { ...jobs[i], elements: cleanElements, env: cleanEnv, data: jobs[i].data.map(({ name, value }) => ({ name, value })) };
-      const id = await nextSequence();
-      if (it && !batchId) batchId = `BAT-${id}`;
-      createdJobs.push(await createOne(job, id, it, batchId));
+    try {
+      for (let i = 0; i < jobs.length; i += 1) {
+        const it = iterations[i];
+        const job = { ...jobs[i], elements: cleanElements, env: cleanEnv, data: jobs[i].data.map(({ name, value }) => ({ name, value })) };
+        const id = await nextSequence();
+        if (it && !batchId) batchId = `BAT-${id}`;
+        createdJobs.push(await createOne(job, id, it, batchId));
+      }
+    } catch (err) {
+      // Review I5: a batch is all or nothing. Jobs already queued are cancelled
+      // (still queued, so no runner has them) before the error is passed on.
+      for (const made of createdJobs) {
+        await Job.findOneAndUpdate(
+          { ...scoped(req), jobId: made.jobId, status: 'queued' },
+          { status: 'cancelled', finishedAt: now(), error: { kind: 'error', message: 'The run could not be queued in full' } }
+        ).catch(() => undefined);
+      }
+      throw err;
     }
     const data = createdJobs[0].toJSON();
     for (const created of createdJobs) await auditFn(req, { entityType: 'job', entityId: created.jobId, action: 'create', after: created.toJSON() });

@@ -284,7 +284,8 @@ describe('automated results land on test cases (RS-01, live)', () => {
       ]);
       const forCase = await fx.as.viewer.get(`/api/v1/testexecution/runs-for-case?testCaseId=${caseId}`);
       expect(forCase.status).toBe(200);
-      expect(forCase.data.data.find((r) => r.runId === run._id)).toMatchObject({ iterations: [0, 1], source: 'automation' });
+      // Automation's own runs are not offered as targets for a later run (review I2).
+      expect(forCase.data.data.some((r) => r.runId === run._id)).toBe(false);
     } finally {
       await fx.owner.delete(`/api/v1/testrepo/${caseMongoId}`);
       await fx.owner.delete(`/api/v1/dataset/${ds.data.data._id}`);

@@ -76,8 +76,9 @@ function createAutomationResultHandler({ TestExecution }) {
         });
         return 'created';
       } catch (err) {
-        // Another iteration created the batch's run first: write into it.
-        if (err.code !== 11000) throw err;
+        // Another iteration created the batch's run first: write into it. A
+        // duplicate on any other index is a real error (review minor).
+        if (err.code !== 11000 || !(err.keyPattern && err.keyPattern.automationBatchId)) throw err;
       }
     }
     throw new PermanentResultError(`Could not write ${event.jobId} into the run of ${event.batchId}`);

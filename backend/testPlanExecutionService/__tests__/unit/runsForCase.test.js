@@ -10,7 +10,8 @@ describe('runs for a case', () => {
 
   test('matches the project and the case, newest first, keeping only that case’s iterations', () => {
     const p = buildPipeline(7, 'TC-4', 20);
-    expect(p[0]).toEqual({ $match: { projectId: 7, 'TestCases.TestCaseId': 'TC-4' } });
+    // Review I2: automation's own runs are left out before the limit, so manual runs stay listed.
+    expect(p[0]).toEqual({ $match: { projectId: 7, 'TestCases.TestCaseId': 'TC-4', source: { $ne: 'automation' } } });
     expect(p).toContainEqual({ $sort: { createdAt: -1, _id: -1 } });
     expect(p).toContainEqual({ $limit: 20 });
   });

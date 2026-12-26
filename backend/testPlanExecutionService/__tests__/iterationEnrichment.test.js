@@ -302,6 +302,30 @@ describe('WP-F07b Task 2: enrichment expands a bound case into N iterations', ()
   // -------------------------------------------------------------------
   // The core case: a 3-row dataset expands into 3 rows.
   // -------------------------------------------------------------------
+  // PB-06 (review C1): an automated batch can add iteration rows to a run
+  // nobody has opened yet. Opening the case must not add them a second time.
+  describe('iteration rows already in the run (automated iterations, PB-06)', () => {
+    it('opening the case enriches only the iterations that have no row yet', async () => {
+      const datasetId = await createDataset(['role'], [['admin'], ['viewer'], ['guest']]);
+      const tcid = await createBoundCase(datasetId, `PB-06 pre-filled iterations ${Date.now()}`);
+      const resp = await client.post('/api/v1/testexecution', {
+        TestPlanId: '000000000000000000000000',
+        TestCases: [
+          { TestCaseId: tcid, TestCaseSummary: 'pb-06 stub', TestStatus: 'No Run', id: 44101 },
+          { TestCaseId: tcid, TestCaseSummary: 'pb-06 automated', TestStatus: 'Pass', iterationIndex: 2, TestSteps: [] }
+        ]
+      });
+      expect(resp.status).toBe(201);
+      createdExeIds.push(resp.data.data._id);
+      const opened = await client.get(`/api/v1/testexecution/getexecutiontc?tcid=${tcid}&exeid=${resp.data.data.TestExecutionId}`);
+      expect(opened.status).toBe(200);
+      const full = await client.get(`/api/v1/testexecution/${resp.data.data._id}`);
+      const rows = full.data.data.TestCases.filter((r) => r.TestCaseId === tcid);
+      expect(rows.map((r) => r.iterationIndex).sort()).toEqual([0, 1, 2]);
+      expect(rows.find((r) => r.iterationIndex === 2).TestStatus).toBe('Pass');
+    });
+  });
+
   describe('a case bound to a dataset with rows', () => {
     it('creates one row per data row, iterationIndex 0..N-1, each with its own substituted text and iterationValues', async () => {
       const datasetId = await createDataset(['role'], [['admin'], ['editor'], ['viewer']]);
