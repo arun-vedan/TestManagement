@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button, Chip, List, ListItem, ListItemText, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Chip, Collapse, FormControlLabel, List, ListItem, ListItemButton, ListItemText, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import { useQuery } from '@tanstack/react-query';
 import {
+    Browser,
     FINISHED_JOB_STATUSES,
     Job,
     JobStep,
@@ -10,10 +11,12 @@ import {
     cancelJob,
     errorMessage,
     getJob,
+    getRunsForCase,
     isUnavailable,
+    listBatch,
     listRunEnvironments,
     listRunners,
-    queueJob
+    queueRun
 } from '../../api/automationApi';
 import { getEnvironments } from '../../api/releaseApi';
 import { Step, describeStep } from '../../automation/spec';
@@ -35,7 +38,22 @@ export interface RunPanelProps {
     onEnvironmentChange: (env: LintEnvironment | null) => void;
     onFinished: (job: Job) => void;
     pollMs?: number;
+    /** PB-06: the case's bound dataset, when it has one. */
+    dataset?: { columns: string[]; rows: string[][] } | null;
 }
+
+const BROWSERS: Array<{ value: Browser; label: string }> = [
+    { value: 'chromium', label: 'Chromium' },
+    { value: 'firefox', label: 'Firefox' },
+    { value: 'webkit', label: 'WebKit (Safari)' }
+];
+const VIEWPORTS: Array<{ value: string; label: string; size?: { width: number; height: number } }> = [
+    { value: '', label: "The runner's default" },
+    { value: '1280x720', label: 'Laptop, 1280 × 720', size: { width: 1280, height: 720 } },
+    { value: '1920x1080', label: 'Desktop, 1920 × 1080', size: { width: 1920, height: 1080 } },
+    { value: '390x844', label: 'Phone, 390 × 844', size: { width: 390, height: 844 } }
+];
+const rowLabel = (columns: string[], row: string[]) => columns.map((c, i) => `${c} = ${row[i] ?? ''}`).join(', ');
 
 const RUNNER_FRESH_MS = 2 * 60 * 1000;
 
@@ -59,19 +77,32 @@ function stepState(index: number, job: Job): { state: StepState; report?: JobSte
     return { state: job.status === 'running' && index === next ? 'running' : 'waiting' };
 }
 
-export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, onEnvironmentChange, onFinished, pollMs = 1000 }: RunPanelProps): JSX.Element {
+export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, onEnvironmentChange, onFinished, pollMs = 1000, dataset }: RunPanelProps): JSX.Element {
     const [environmentId, setEnvironmentId] = useState('');
     const [jobId, setJobId] = useState<string | null>(null);
     const [queued, setQueued] = useState<Job | null>(null);
     const [actionError, setActionError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const reported = useRef<string | null>(null);
+    // PB-04 / PB-06 / RS-01: what to run on, with what data, into which run.
+    const [browser, setBrowser] = useState<Browser>('chromium');
+    const [headed, setHeaded] = useState(false);
+    const [dataChoice, setDataChoice] = useState('all');
+    const [targetRun, setTargetRun] = useState('');
+    const [moreOptions, setMoreOptions] = useState(false);
+    const [viewport, setViewport] = useState('');
+    const [locale, setLocale] = useState('');
+    const [batchId, setBatchId] = useState<string | null>(null);
+    const [shownIteration, setShownIteration] = useState<string | null>(null);
 
     // Keyed by project: switching project is client-side and keeps the cache (review I2).
     const projectId = getCurrentProjectId();
     const runners = useQuery({ queryKey: ['automation', projectId, 'runners'], queryFn: listRunners, staleTime: 15_000 });
     const environments = useQuery({ queryKey: ['automation', projectId, 'environments'], queryFn: getEnvironments, staleTime: 60_000 });
     const runSettings = useQuery({ queryKey: ['automation', projectId, 'run-environments'], queryFn: listRunEnvironments, staleTime: 60_000 });
+
+    const runsForCase = useQuery({ queryKey: ['automation', projectId, 'runs-for-case', testCaseId], queryFn: () => getRunsForCase(testCaseId), staleTime: 30_000 });
+    const hasData = Boolean(dataset && dataset.rows.length > 0);
 
     const settingsById = useMemo(() => {
         const map = new Map<string, RunEnvironmentSettings>();
@@ -85,14 +116,35 @@ export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, 
         enabled: Boolean(jobId),
         refetchInterval: (q) => (isFinished(q.state.data as Job | undefined) || q.state.status === 'error' ? false : pollMs)
     });
-    const job = jobQuery.data ?? queued;
+    // PB-06: a data-driven run is a batch, one job per row.
+    const batchQuery = useQuery({
+        queryKey: ['automation', 'batch', batchId],
+        queryFn: () => listBatch(batchId as string),
+        enabled: Boolean(batchId),
+        refetchInterval: (q) => {
+            const jobs = q.state.data as Job[] | undefined;
+            return (jobs && jobs.length > 0 && jobs.every(isFinished)) || q.state.status === 'error' ? false : pollMs;
+        }
+    });
+    const iterations = useMemo(() => [...(batchQuery.data ?? [])].sort((a, b) => (a.iterationIndex ?? 0) - (b.iterationIndex ?? 0)), [batchQuery.data]);
+    const batchDone = batchId !== null && iterations.length > 0 && iterations.every(isFinished);
+    const job = batchId ? iterations.find((j) => j.jobId === shownIteration) ?? null : jobQuery.data ?? queued;
 
     useEffect(() => {
+        if (batchId) {
+            if (batchDone && reported.current !== batchId) {
+                reported.current = batchId;
+                // The tab waits for this job's result; any iteration that ran will do.
+                const started = iterations.filter((j) => j.startedAt);
+                onFinished(started.length > 0 ? started[started.length - 1] : iterations[iterations.length - 1]);
+            }
+            return;
+        }
         if (job && isFinished(job) && reported.current !== job.jobId) {
             reported.current = job.jobId;
             onFinished(job);
         }
-    }, [job, onFinished]);
+    }, [job, onFinished, batchId, batchDone, iterations]);
 
     const unavailable = runners.isError && isUnavailable(runners.error);
     const runnerReady = (runners.data ?? []).some((r) => r.status === 'online' && r.lastSeenAt && Date.now() - new Date(r.lastSeenAt).getTime() < RUNNER_FRESH_MS);
@@ -114,10 +166,29 @@ export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, 
         setBusy(true);
         setActionError(null);
         try {
-            const created = await queueJob({ testCaseId, version, environmentId: environmentId || null });
+            const size = VIEWPORTS.find((v) => v.value === viewport)?.size;
+            const out = await queueRun({
+                testCaseId,
+                version,
+                environmentId: environmentId || null,
+                browser,
+                ...(headed ? { headed: true } : {}),
+                ...(hasData && dataChoice !== 'none' ? { dataRows: dataChoice === 'all' ? ('all' as const) : [Number(dataChoice.slice(4))] } : {}),
+                ...(targetRun ? { testExecutionId: targetRun } : {}),
+                ...(size ? { viewport: size } : {}),
+                ...(locale.trim() ? { locale: locale.trim() } : {})
+            });
             reported.current = null;
-            setQueued(created);
-            setJobId(created.jobId);
+            if (out.batchId) {
+                setBatchId(out.batchId);
+                setShownIteration(null);
+                setJobId(null);
+                setQueued(null);
+            } else {
+                setBatchId(null);
+                setQueued(out.job);
+                setJobId(out.job.jobId);
+            }
         } catch (err) {
             setActionError(errorMessage(err));
         } finally {
@@ -126,9 +197,14 @@ export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, 
     };
 
     const cancel = async () => {
-        if (!job) return;
         setActionError(null);
         try {
+            if (batchId) {
+                for (const j of iterations.filter((x) => !isFinished(x))) await cancelJob(j.jobId);
+                await batchQuery.refetch();
+                return;
+            }
+            if (!job) return;
             await cancelJob(job.jobId);
             await jobQuery.refetch();
         } catch (err) {
@@ -144,7 +220,7 @@ export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, 
         );
     }
 
-    const active = job && !isFinished(job);
+    const active = batchId ? !batchDone : job && !isFinished(job);
     // The job's own spec names its steps, so a version changed or saved meanwhile
     // never relabels them (review I3).
     const shownSteps = job?.spec?.steps ?? steps;
@@ -177,6 +253,36 @@ export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, 
                         );
                     })}
                 </TextField>
+                <TextField select size="small" label="Browser" value={browser} onChange={(e) => setBrowser(e.target.value as Browser)} sx={{ minWidth: 150 }} disabled={Boolean(active)}>
+                    {BROWSERS.map((b) => (
+                        <MenuItem key={b.value} value={b.value}>
+                            {b.label}
+                        </MenuItem>
+                    ))}
+                </TextField>
+                {hasData && dataset ? (
+                    <TextField select size="small" label="Data" value={dataChoice} onChange={(e) => setDataChoice(e.target.value)} sx={{ minWidth: 200 }} disabled={Boolean(active)}>
+                        <MenuItem value="all">All {dataset.rows.length} rows</MenuItem>
+                        {dataset.rows.map((row, i) => (
+                            <MenuItem key={i} value={`row:${i}`}>
+                                Row {i}: {rowLabel(dataset.columns, row)}
+                            </MenuItem>
+                        ))}
+                        <MenuItem value="none">No data</MenuItem>
+                    </TextField>
+                ) : null}
+                <TextField select size="small" label="Record results in" value={targetRun} onChange={(e) => setTargetRun(e.target.value)} sx={{ minWidth: 200 }} disabled={Boolean(active)}>
+                    <MenuItem value="">A new run</MenuItem>
+                    {(runsForCase.data ?? []).filter((r) => r.source !== 'automation').map((r) => (
+                        <MenuItem key={r.runId} value={r.runId}>
+                            {r.runName}
+                        </MenuItem>
+                    ))}
+                </TextField>
+                <FormControlLabel control={<Checkbox size="small" checked={headed} onChange={(e) => setHeaded(e.target.checked)} disabled={Boolean(active)} />} label="Show the browser" />
+                <Button size="small" onClick={() => setMoreOptions((v) => !v)} aria-expanded={moreOptions}>
+                    More options
+                </Button>
                 {canRun ? (
                     active ? (
                         <Button variant="outlined" color="warning" onClick={cancel} disabled={Boolean(job?.cancelRequested)}>
@@ -189,9 +295,22 @@ export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, 
                     )
                 ) : null}
                 <Typography variant="caption" color="text.secondary">
-                    Runs version {version} in Chromium.
+                    Runs version {version} in {BROWSERS.find((b) => b.value === browser)?.label.replace(/ \(.*\)$/, '')}
+                    {headed ? ', on screen' : ''}.
                 </Typography>
             </Stack>
+            <Collapse in={moreOptions}>
+                <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                    <TextField select size="small" label="Viewport" value={viewport} onChange={(e) => setViewport(e.target.value)} sx={{ minWidth: 220 }}>
+                        {VIEWPORTS.map((v) => (
+                            <MenuItem key={v.value} value={v.value}>
+                                {v.label}
+                            </MenuItem>
+                        ))}
+                    </TextField>
+                    <TextField size="small" label="Locale" placeholder="e.g. en-GB" value={locale} onChange={(e) => setLocale(e.target.value)} sx={{ width: 140 }} />
+                </Stack>
+            </Collapse>
             {runners.isSuccess && !runnerReady ? (
                 <Alert severity="warning" sx={{ mt: 1 }}>
                     No runner is online: start the srckube agent on a machine that can reach the app
@@ -206,6 +325,28 @@ export function RunPanel({ testCaseId, version, steps, canRun, canRunProtected, 
                 <Alert severity="error" sx={{ mt: 1 }}>
                     {errorMessage(jobQuery.error)}
                 </Alert>
+            ) : null}
+            {batchId ? (
+                <Box sx={{ mt: 2 }}>
+                    <Typography role="status" aria-live="polite" variant="subtitle2">
+                        {batchDone
+                            ? `${iterations.filter((j) => j.status === 'passed').length} of ${iterations.length} passed`
+                            : `Running ${iterations.length || ''} iterations…`}
+                    </Typography>
+                    <List dense aria-label="Iterations">
+                        {iterations.map((it) => (
+                            <ListItem key={it.jobId} disablePadding>
+                                <ListItemButton selected={shownIteration === it.jobId} onClick={() => setShownIteration(shownIteration === it.jobId ? null : it.jobId)} sx={{ gap: 1, alignItems: 'flex-start' }}>
+                                    <Chip size="small" label={it.status} color={it.status === 'passed' ? 'success' : it.status === 'failed' || it.status === 'error' ? 'error' : 'default'} sx={{ minWidth: 72 }} />
+                                    <ListItemText
+                                        primary={`Iteration ${it.iterationIndex ?? 0}${it.iterationValues?.length ? ` (${it.iterationValues.map((v) => `${v.name} = ${v.value}`).join(', ')})` : ''}`}
+                                        secondary={it.error?.message}
+                                    />
+                                </ListItemButton>
+                            </ListItem>
+                        ))}
+                    </List>
+                </Box>
             ) : null}
             {job ? (
                 <Box sx={{ mt: 2 }}>

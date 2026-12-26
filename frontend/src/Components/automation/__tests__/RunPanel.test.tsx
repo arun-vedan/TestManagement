@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
 import theme from '../../../Theme/theme';
 import { RunPanel, RunPanelProps } from '../RunPanel';
-import { cancelJob, getJob, listRunEnvironments, listRunners, queueJob, Job } from '../../../api/automationApi';
+import { cancelJob, getJob, listRunEnvironments, listRunners, queueRun, getRunsForCase, Job } from '../../../api/automationApi';
 import { getEnvironments } from '../../../api/releaseApi';
 import { Step } from '../../../automation/spec';
 import { setCurrentProjectId } from '../../../currentProject';
@@ -11,7 +11,8 @@ import { setCurrentProjectId } from '../../../currentProject';
 // PB-01 (light): run the saved test on an environment and watch each step.
 jest.mock('../../../api/automationApi', () => ({
     ...jest.requireActual('../../../api/automationApi'),
-    queueJob: jest.fn(),
+    queueRun: jest.fn(),
+    getRunsForCase: jest.fn(),
     getJob: jest.fn(),
     cancelJob: jest.fn(),
     listRunners: jest.fn(),
@@ -19,7 +20,7 @@ jest.mock('../../../api/automationApi', () => ({
 }));
 jest.mock('../../../api/releaseApi', () => ({ getEnvironments: jest.fn() }));
 
-const mockQueue = queueJob as jest.Mock;
+const mockQueue = queueRun as jest.Mock;
 const mockGetJob = getJob as jest.Mock;
 const mockCancel = cancelJob as jest.Mock;
 const mockRunners = listRunners as jest.Mock;
@@ -67,7 +68,8 @@ beforeEach(() => {
         { environmentId: PROD, protected: true, confirmedUrl: 'https://prod.test', variables: [], secrets: [] }
     ]);
     mockRunners.mockResolvedValue([{ runnerId: 'RUN-1', name: 'laptop', status: 'online', lastSeenAt: new Date().toISOString() }]);
-    mockQueue.mockResolvedValue(job());
+    mockQueue.mockImplementation(async () => ({ job: job(), jobs: [job()] }));
+    (getRunsForCase as jest.Mock).mockResolvedValue([]);
 });
 
 describe('RunPanel', () => {
@@ -106,7 +108,7 @@ describe('RunPanel', () => {
             .mockResolvedValue(job({ status: 'failed', steps: [passed0, failed1], error: { kind: 'element', message: 'Login.SignIn was not found' } }));
 
         fireEvent.click(screen.getByRole('button', { name: 'Run' }));
-        await waitFor(() => expect(mockQueue).toHaveBeenCalledWith({ testCaseId: 'TC-12', version: 3, environmentId: STAGING }));
+        await waitFor(() => expect(mockQueue).toHaveBeenCalledWith(expect.objectContaining({ testCaseId: 'TC-12', version: 3, environmentId: STAGING, browser: 'chromium' })));
 
         await waitFor(() => expect(within(stepRow(2)).getByText('running')).toBeInTheDocument());
         expect(within(stepRow(1)).getByText('passed')).toBeInTheDocument();
@@ -127,7 +129,7 @@ describe('RunPanel', () => {
         mockGetJob.mockResolvedValue(job({ status: 'passed', steps: [] }));
         renderPanel();
         fireEvent.click(await screen.findByRole('button', { name: 'Run' }));
-        await waitFor(() => expect(mockQueue).toHaveBeenCalledWith({ testCaseId: 'TC-12', version: 3, environmentId: null }));
+        await waitFor(() => expect(mockQueue).toHaveBeenCalledWith(expect.objectContaining({ testCaseId: 'TC-12', version: 3, environmentId: null })));
     });
 
     it('cancels a running job', async () => {

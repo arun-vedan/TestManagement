@@ -47,6 +47,11 @@ export const FINISHED_JOB_STATUSES: JobStatus[] = ['passed', 'failed', 'cancelle
 
 export interface Job {
     jobId: string;
+    /** PB-06: set on each job of a data-driven run. */
+    batchId?: string;
+    iterationIndex?: number;
+    iterationValues?: Array<{ name: string; value: string }>;
+    browser?: string;
     status: JobStatus;
     testCaseId?: string;
     automationVersion?: number;
@@ -126,6 +131,9 @@ export interface AutomationResult {
     durationMs?: number;
     errorMessage?: string;
     automationSteps: AutomationResultStep[];
+    /** PB-06: the dataset row this result ran with. */
+    iterationIndex?: number;
+    iterationValues?: Record<string, string>;
 }
 
 const testsBase = (testCaseId: string) => `/api/v1/automation/tests/${encodeURIComponent(testCaseId)}`;
@@ -222,6 +230,44 @@ export const getRecording = async (jobId: string): Promise<RecordingJob> => (awa
 
 export const stopRecording = async (jobId: string): Promise<RecordingJob> =>
     (await axiosPrivate.post(`/api/v1/recordings/${encodeURIComponent(jobId)}/stop`, {})).data.data;
+
+export type Browser = 'chromium' | 'firefox' | 'webkit';
+
+export interface RunOptions {
+    testCaseId: string;
+    version: number;
+    environmentId?: string | null;
+    /** PB-04. */
+    browser?: Browser;
+    headed?: boolean;
+    viewport?: { width: number; height: number };
+    locale?: string;
+    /** PB-06: every row of the case's dataset, or some of them (0-based). */
+    dataRows?: 'all' | number[];
+    /** RS-01: record the result in this run instead of a new one. */
+    testExecutionId?: string | null;
+}
+
+/** PB-04 / PB-06: queue a stored test with its run options; one job per data row when rows are asked for. */
+export const queueRun = async (o: RunOptions): Promise<{ job: Job; batchId?: string; jobs: Job[] }> => {
+    const body: Record<string, unknown> = { testCaseId: o.testCaseId, version: o.version };
+    if (o.environmentId) body.environmentId = o.environmentId;
+    if (o.browser && o.browser !== 'chromium') body.browser = o.browser;
+    if (o.headed) body.headed = true;
+    if (o.dataRows !== undefined) body.dataRows = o.dataRows;
+    if (o.testExecutionId) body.testExecutionId = o.testExecutionId;
+    if (o.viewport) body.viewport = o.viewport;
+    if (o.locale) body.locale = o.locale;
+    const resp = (await axiosPrivate.post('/api/v1/jobs', body)).data;
+    return resp.batchId ? { job: resp.data, batchId: resp.batchId, jobs: resp.jobs } : { job: resp.data, jobs: [resp.data] };
+};
+
+export const listBatch = async (batchId: string): Promise<Job[]> => (await axiosPrivate.get('/api/v1/jobs', { params: { batchId } })).data.data;
+
+export interface RunForCase { runId: string; runName: string; source?: string; createdAt?: string; iterations: number[] }
+
+export const getRunsForCase = async (testCaseId: string): Promise<RunForCase[]> =>
+    (await axiosPrivate.get('/api/v1/testexecution/runs-for-case', { params: { testCaseId } })).data.data;
 
 export const queueJob = async (body: { testCaseId: string; version: number; environmentId?: string | null }): Promise<Job> => {
     const { environmentId, ...rest } = body;

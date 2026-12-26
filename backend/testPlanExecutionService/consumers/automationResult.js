@@ -20,24 +20,67 @@ const logger = createLogger('testPlanExecutionService:automationResult');
 const SAVE_ATTEMPTS = 3;
 
 function createAutomationResultHandler({ TestExecution }) {
-  async function intoNamedRun(event) {
+  const iterationOf = (event) => (Number.isInteger(event.iterationIndex) ? event.iterationIndex : 0);
+
+  // Fills the case's row for the event's iteration, adding the row when the
+  // run has none (PB-06, ruling 3). Single jobs are iteration 0, as before.
+  async function intoRunDoc(load, event, { addRow }) {
     for (let attempt = 1; ; attempt += 1) {
-      const run = await TestExecution.findOne({ _id: event.testExecutionId, projectId: event.projectId });
-      if (!run) throw new PermanentResultError(`Run ${event.testExecutionId} not found in project ${event.projectId}`);
-      const row = (run.TestCases || []).find((tc) => tc.TestCaseId === event.testCaseId && (tc.iterationIndex ?? 0) === 0);
-      if (!row) throw new PermanentResultError(`${run.TestExecutionId} has no row for ${event.testCaseId}`);
-      if (!shouldApply(row, event)) return 'skipped';
-      // Every automation field, so nothing of an earlier result lingers.
-      row.set(rowUpdate(event));
+      const run = await load();
+      if (!run) return null;
+      const iteration = iterationOf(event);
+      const row = (run.TestCases || []).find((tc) => tc.TestCaseId === event.testCaseId && (tc.iterationIndex ?? 0) === iteration);
+      if (row) {
+        if (!shouldApply(row, event)) return 'skipped';
+        // Every automation field, so nothing of an earlier result lingers.
+        row.set(rowUpdate(event));
+      } else {
+        if (!addRow(run)) throw new PermanentResultError(`${run.TestExecutionId} has no row for ${event.testCaseId}`);
+        run.TestCases.push(toAutomationRow(event, { ownRun: true }));
+      }
       try {
         await run.save();
-        return 'updated';
+        return row ? 'updated' : 'added';
       } catch (err) {
         // Someone changed the run between read and save (Mongoose versioning
         // on the TestCases array): read it again.
         if (err.name !== 'VersionError' || attempt >= SAVE_ATTEMPTS) throw err;
       }
     }
+  }
+
+  async function intoNamedRun(event) {
+    const out = await intoRunDoc(
+      () => TestExecution.findOne({ _id: event.testExecutionId, projectId: event.projectId }),
+      event,
+      // A named run must hold the case; a missing iteration row is added.
+      { addRow: (run) => (run.TestCases || []).some((tc) => tc.TestCaseId === event.testCaseId) }
+    );
+    if (out === null) throw new PermanentResultError(`Run ${event.testExecutionId} not found in project ${event.projectId}`);
+    return out;
+  }
+
+  // PB-06: every iteration of a batch writes into one run of its own.
+  async function intoBatchRun(event) {
+    const load = () => TestExecution.findOne({ projectId: event.projectId, automationBatchId: event.batchId });
+    for (let attempt = 1; attempt <= SAVE_ATTEMPTS; attempt += 1) {
+      const out = await intoRunDoc(load, event, { addRow: () => true });
+      if (out !== null) return out;
+      try {
+        await TestExecution.create({
+          projectId: event.projectId,
+          source: 'automation',
+          automationBatchId: event.batchId,
+          ...(Number.isInteger(event.environmentNumericId) ? { environmentId: event.environmentNumericId } : {}),
+          TestCases: [toAutomationRow(event, { ownRun: true })]
+        });
+        return 'created';
+      } catch (err) {
+        // Another iteration created the batch's run first: write into it.
+        if (err.code !== 11000) throw err;
+      }
+    }
+    throw new PermanentResultError(`Could not write ${event.jobId} into the run of ${event.batchId}`);
   }
 
   async function intoOwnRun(event) {
@@ -65,7 +108,7 @@ function createAutomationResultHandler({ TestExecution }) {
   return async function handleAutomationResult(event, meta = {}) {
     const problem = validateEvent(event);
     if (problem) throw new PermanentResultError(`automation-result event refused: ${problem}`);
-    const outcome = event.testExecutionId ? await intoNamedRun(event) : await intoOwnRun(event);
+    const outcome = event.testExecutionId ? await intoNamedRun(event) : event.batchId ? await intoBatchRun(event) : await intoOwnRun(event);
     logger.info('automation result recorded', { jobId: event.jobId, projectId: event.projectId, outcome, eventId: meta.id });
     return outcome;
   };

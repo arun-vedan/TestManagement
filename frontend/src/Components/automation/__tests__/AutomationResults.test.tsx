@@ -57,6 +57,12 @@ describe('AutomationResults', () => {
         expect(mockResults).toHaveBeenCalledWith('TC-12');
     });
 
+    it('labels an iteration of a data-driven run with its row (PB-06)', async () => {
+        mockResults.mockResolvedValue([result({ iterationIndex: 1, iterationValues: { email: 'bob@example.com' } })]);
+        renderResults();
+        expect(await screen.findByRole('button', { name: /Run-9 · iteration 1 \(email = bob@example.com\)/ })).toBeInTheDocument();
+    });
+
     it('says when there are none', async () => {
         mockResults.mockResolvedValue([]);
         renderResults();

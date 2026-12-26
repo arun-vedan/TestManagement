@@ -25,6 +25,7 @@ const {
 const TestExecution = require('../models/TestExecution');
 const { stripAutomationFields } = require('../lib/automationResult');
 const automationResults = require('../lib/automationResults');
+const runsForCase = require('../lib/runsForCase');
 
 const logger = createLogger('testPlanExecutionService');
 
@@ -849,5 +850,15 @@ exports.getAutomationResults = asyncHandler(async (req, res, next) => {
   if (q.error) return next(new ErrorResponse(q.error, 400));
   const docs = await TestExecution.aggregate(automationResults.buildPipeline(req.projectScope.projectId, q.testCaseId, q.limit));
   const data = docs.map(automationResults.toResult);
+  res.status(200).json({ success: true, count: data.length, data });
+});
+
+// PB-06 / RS-01: GET /api/v1/testexecution/runs-for-case?testCaseId=TC-n -- the
+// runs that hold the case, newest first, for the Run panel's run picker.
+exports.getRunsForCase = asyncHandler(async (req, res, next) => {
+  const q = runsForCase.parseQuery(req.query);
+  if (q.error) return next(new ErrorResponse(q.error, 400));
+  const docs = await TestExecution.aggregate(runsForCase.buildPipeline(req.projectScope.projectId, q.testCaseId, q.limit));
+  const data = docs.map(runsForCase.toRun);
   res.status(200).json({ success: true, count: data.length, data });
 });

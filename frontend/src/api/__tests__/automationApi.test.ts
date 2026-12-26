@@ -24,7 +24,10 @@ import {
     stopRecording,
     listGroups,
     getGroup,
-    saveGroupVersion
+    saveGroupVersion,
+    queueRun,
+    listBatch,
+    getRunsForCase
 } from '../automationApi';
 
 jest.mock('../axios', () => ({
@@ -150,6 +153,24 @@ describe('api/automationApi.ts', () => {
         const group = { spec: 'srckube/v1' as const, group: 'SS-4', application: 'shop', params: [], steps: [{ click: { element: 'A.B' } }] };
         expect(await saveGroupVersion('SS-4', group, 0)).toEqual({ data: { version: 1 }, warnings: ['w'] });
         expect(mockPost).toHaveBeenLastCalledWith('/api/v1/automation/tests/groups/SS-4/versions', { group, baseVersion: 0 });
+    });
+
+    it('queueRun sends the run options and returns the batch when rows were asked for (PB-04, PB-06)', async () => {
+        mockPost.mockResolvedValueOnce({ data: { data: { jobId: 'JOB-1' }, batchId: 'BAT-1', jobs: [{ jobId: 'JOB-1' }, { jobId: 'JOB-2' }] } });
+        const out = await queueRun({ testCaseId: 'TC-12', version: 2, environmentId: null, browser: 'firefox', headed: true, dataRows: 'all', testExecutionId: 'r'.repeat(24), viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
+        expect(out).toEqual({ job: { jobId: 'JOB-1' }, batchId: 'BAT-1', jobs: [{ jobId: 'JOB-1' }, { jobId: 'JOB-2' }] });
+        expect(mockPost).toHaveBeenLastCalledWith('/api/v1/jobs', { testCaseId: 'TC-12', version: 2, browser: 'firefox', headed: true, dataRows: 'all', testExecutionId: 'r'.repeat(24), viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
+        mockPost.mockResolvedValueOnce({ data: { data: { jobId: 'JOB-3' } } });
+        expect(await queueRun({ testCaseId: 'TC-12', version: 2, environmentId: null })).toEqual({ job: { jobId: 'JOB-3' }, jobs: [{ jobId: 'JOB-3' }] });
+        expect(mockPost).toHaveBeenLastCalledWith('/api/v1/jobs', { testCaseId: 'TC-12', version: 2 });
+    });
+
+    it('listBatch and getRunsForCase GET their routes', async () => {
+        mockGet.mockResolvedValue({ data: { data: [] } });
+        await listBatch('BAT-1');
+        expect(mockGet).toHaveBeenLastCalledWith('/api/v1/jobs', { params: { batchId: 'BAT-1' } });
+        await getRunsForCase('TC-12');
+        expect(mockGet).toHaveBeenLastCalledWith('/api/v1/testexecution/runs-for-case', { params: { testCaseId: 'TC-12' } });
     });
 
     it('errorMessage gives the server error, or a plain fallback', () => {

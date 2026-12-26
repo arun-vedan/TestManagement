@@ -57,6 +57,9 @@ function validateEvent(event) {
   if (event.testExecutionId !== undefined && !(typeof event.testExecutionId === 'string' && OBJECT_ID_RE.test(event.testExecutionId))) {
     return 'testExecutionId must be a run id';
   }
+  // PB-06: an iteration of a batch.
+  if (event.batchId !== undefined && !(typeof event.batchId === 'string' && /^BAT-[0-9]+$/.test(event.batchId))) return 'batchId must look like BAT-12';
+  if (event.iterationIndex !== undefined && !(Number.isInteger(event.iterationIndex) && event.iterationIndex >= 0)) return 'iterationIndex must be a whole number from 0';
   return null;
 }
 
@@ -65,7 +68,12 @@ function toAutomationRow(event, { ownRun = false } = {}) {
   const row = {
     TestCaseId: event.testCaseId,
     TestStatus: STATUS_MAP[event.status],
-    iterationIndex: 0,
+    iterationIndex: Number.isInteger(event.iterationIndex) ? event.iterationIndex : 0,
+    // PB-06: the row's data values, as manual iterations show them. A column
+    // name with a dot cannot be a Map key in Mongo, so it is left out.
+    iterationValues: Array.isArray(event.iterationValues)
+      ? Object.fromEntries(event.iterationValues.filter((v) => v && typeof v.name === 'string' && v.name && !v.name.includes('.') && !v.name.startsWith('$')).map((v) => [v.name, String(v.value ?? '')]))
+      : undefined,
     automationJobId: event.jobId,
     automationVersion: event.automationVersion,
     runnerId: event.runnerId,
@@ -100,7 +108,11 @@ function toAutomationRow(event, { ownRun = false } = {}) {
 /** The full set of automation fields for an existing (named) row: absent ones become undefined, which unsets them. */
 function rowUpdate(event) {
   const row = toAutomationRow(event);
-  return Object.fromEntries(AUTOMATION_ROW_FIELDS.map((f) => [f, row[f]]));
+  const update = Object.fromEntries(AUTOMATION_ROW_FIELDS.map((f) => [f, row[f]]));
+  // PB-06: an iteration writes its data values; a single job leaves a row's
+  // existing values (a manual iteration's) as they are.
+  if (row.iterationValues !== undefined) update.iterationValues = row.iterationValues;
+  return update;
 }
 
 /** A client's run body without the fields only the automation stream may write. */

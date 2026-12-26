@@ -75,11 +75,24 @@ describe('toResult', () => {
       finishedAt: '2026-12-25T10:00:04.000Z',
       durationMs: 4000,
       errorMessage: 'Home.Banner is not visible',
-      automationSteps: [{ index: 0, keyword: 'open', summary: 'Open /', status: 'passed', durationMs: 10 }]
+      automationSteps: [{ index: 0, keyword: 'open', summary: 'Open /', status: 'passed', durationMs: 10 }],
+      iterationIndex: 0
     });
   });
 
   it('gives an empty step list when the row has none', () => {
     expect(toResult({ _id: 'x', TestExecutionId: 'Run-1', TestCases: { TestCaseId: 'TC-1', automationJobId: 'JOB-1' } }).automationSteps).toEqual([]);
+  });
+});
+
+describe('toResult iterations (PB-06)', () => {
+  it('names the iteration and its data values when the row is one', () => {
+    const doc = { _id: 'r', TestExecutionId: 'Run-2', TestCases: { TestCaseId: 'TC-1', iterationIndex: 2, iterationValues: { email: 'cy@example.com' } } };
+    expect(toResult(doc)).toMatchObject({ iterationIndex: 2, iterationValues: { email: 'cy@example.com' } });
+  });
+  it('a plain row is iteration 0 with no values', () => {
+    const out = toResult({ _id: 'r', TestExecutionId: 'Run-2', TestCases: { TestCaseId: 'TC-1' } });
+    expect(out.iterationIndex).toBe(0);
+    expect(out.iterationValues).toBeUndefined();
   });
 });

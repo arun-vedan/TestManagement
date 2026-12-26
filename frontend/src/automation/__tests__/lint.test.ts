@@ -52,9 +52,9 @@ describe('lintSpec', () => {
         expect(messages(s, ctx({ environment: null }))).toEqual(['Step 1: ${env.user} needs an environment', 'Step 2: ${secret.p} needs an environment']);
     });
 
-    it('flags data references: runs from here carry no data row yet', () => {
+    it('flags data references when the test case has no dataset', () => {
         expect(messages(spec([{ fill: { element: 'Login.Email', value: '${data.email}' } }, assertion]), ctx())).toEqual([
-            'Step 1: ${data.email} has no value: runs from here carry no data row yet'
+            'Step 1: ${data.email} has no value: the test case has no dataset'
         ]);
     });
 
@@ -70,7 +70,7 @@ describe('lintSpec', () => {
 
     it('ignores an escaped $${ and looks inside API steps too', () => {
         const s = spec([{ fill: { element: 'Login.Email', value: 'cost $${env.x}' } }, { apiRequest: { method: 'POST', url: '/x', body: { a: '${data.q}' } } }, assertion]);
-        expect(messages(s, ctx())).toEqual(['Step 2: ${data.q} has no value: runs from here carry no data row yet']);
+        expect(messages(s, ctx())).toEqual(['Step 2: ${data.q} has no value: the test case has no dataset']);
     });
 
     it('flags a test with no assertion', () => {
@@ -100,7 +100,7 @@ describe('lintSpec', () => {
 
     it('reports a reference repeated in one step once', () => {
         expect(messages(spec([{ fill: { element: 'Login.Email', value: '${data.a} ${data.a}' } }, assertion]), ctx())).toEqual([
-            'Step 1: ${data.a} has no value: runs from here carry no data row yet'
+            'Step 1: ${data.a} has no value: the test case has no dataset'
         ]);
     });
 });
@@ -143,9 +143,11 @@ describe('lintSpec: editor depth', () => {
 
     it('a data reference is checked against the dataset columns when they are known', () => {
         const s = spec([{ fill: { ...E, value: '${data.email}' } }, { fill: { ...E, value: '${data.phone}' } }, { expectUrl: { contains: '/' } }]);
-        expect(messages(s, ctx({ dataColumns: ['email'] }))).toEqual([
-            'Step 1: ${data.email} has no value: runs from here carry no data row yet',
-            "Step 2: ${data.phone} is not a column of the test case's dataset"
+        // PB-06: Run carries the dataset's rows, so a known column needs no warning.
+        expect(messages(s, ctx({ dataColumns: ['email'] }))).toEqual(["Step 2: ${data.phone} is not a column of the test case's dataset"]);
+        expect(messages(s, ctx())).toEqual([
+            'Step 1: ${data.email} has no value: the test case has no dataset',
+            'Step 2: ${data.phone} has no value: the test case has no dataset'
         ]);
     });
 

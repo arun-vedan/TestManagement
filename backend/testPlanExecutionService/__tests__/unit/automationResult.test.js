@@ -142,3 +142,33 @@ describe('isPermanent: which failures go to the dead-letter stream', () => {
     expect(isPermanent(Object.assign(new Error('connection reset'), { name: 'MongoNetworkError' }))).toBe(false);
   });
 });
+
+// PB-06: an iteration's result is its own row, labelled with its data values.
+describe('iterations (PB-06)', () => {
+  test('the row takes the iteration number and its values; dotted column names are left out', () => {
+    const row = toAutomationRow(event({ batchId: 'BAT-3', iterationIndex: 2, iterationValues: [{ name: 'email', value: 'cy@example.com' }, { name: 'a.b', value: 'x' }] }));
+    expect(row.iterationIndex).toBe(2);
+    expect(row.iterationValues).toEqual({ email: 'cy@example.com' });
+  });
+
+  test('a single job is iteration 0 with no values, as before', () => {
+    const row = toAutomationRow(event());
+    expect(row.iterationIndex).toBe(0);
+    expect(row.iterationValues).toBeUndefined();
+  });
+
+  test('a batch id must look like one', () => {
+    expect(validateEvent(event({ batchId: 'BAT-3', iterationIndex: 1 }))).toBeNull();
+    expect(validateEvent(event({ batchId: 'nope', iterationIndex: 1 }))).toMatch(/batchId/);
+    expect(validateEvent(event({ batchId: 'BAT-3', iterationIndex: -1 }))).toMatch(/iterationIndex/);
+  });
+});
+
+describe('rowUpdate and iteration values', () => {
+  test("a single job filling a named row leaves that row's existing data values alone", () => {
+    expect(Object.prototype.hasOwnProperty.call(rowUpdate(event()), 'iterationValues')).toBe(false);
+  });
+  test("an iteration's values are written", () => {
+    expect(rowUpdate(event({ batchId: 'BAT-1', iterationIndex: 1, iterationValues: [{ name: 'email', value: 'b' }] })).iterationValues).toEqual({ email: 'b' });
+  });
+});

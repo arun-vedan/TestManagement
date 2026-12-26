@@ -237,6 +237,8 @@ const TestExecutionSchema = new mongoose.Schema(
     // (one row), keyed by the job that made it -- at most one run per job.
     source: { type: String, enum: ['ui', 'ci', 'automation'], default: 'ui' },
     automationJobId: { type: String },
+    // PB-06: the batch whose iterations (one job per dataset row) write here.
+    automationBatchId: { type: String },
     // The CI build/pipeline URL this run's results came from (e.g. a GitHub Actions
     // job URL). Whole-run metadata, so it lives here rather than repeated on
     // every TestCases[] entry -- contrast with ciEnvironment above, which
@@ -294,6 +296,11 @@ const TestExecutionSchema = new mongoose.Schema(
 TestExecutionSchema.index(
   { projectId: 1, automationJobId: 1 },
   { unique: true, partialFilterExpression: { automationJobId: { $type: 'string' } } }
+);
+// PB-06: one own run per batch; covers no existing run, so it builds instantly.
+TestExecutionSchema.index(
+  { projectId: 1, automationBatchId: 1 },
+  { unique: true, partialFilterExpression: { automationBatchId: { $type: 'string' } } }
 );
 
 TestExecutionSchema.pre("save", async function (next) {

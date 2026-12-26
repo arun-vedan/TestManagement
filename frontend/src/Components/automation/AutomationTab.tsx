@@ -233,6 +233,7 @@ export function AutomationTab({ testCaseId, datasetId, onBindDataset = noBinding
                         canRunProtected={can('run_protected_environments')}
                         onEnvironmentChange={setEnvironment}
                         onFinished={onFinished}
+                        dataset={datasetId && datasetQuery.data ? { columns: datasetQuery.data.columns, rows: datasetQuery.data.rows } : null}
                     />
                 </>
             ) : null}

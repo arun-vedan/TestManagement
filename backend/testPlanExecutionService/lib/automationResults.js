@@ -47,7 +47,10 @@ function toResult(doc) {
     finishedAt: row.finishedAt,
     durationMs: row.durationMs,
     errorMessage: row.errorMessage,
-    automationSteps: Array.isArray(row.automationSteps) ? row.automationSteps : []
+    automationSteps: Array.isArray(row.automationSteps) ? row.automationSteps : [],
+    // PB-06: which dataset row this result ran with.
+    iterationIndex: Number.isInteger(row.iterationIndex) ? row.iterationIndex : 0,
+    ...(row.iterationValues && Object.keys(row.iterationValues).length > 0 ? { iterationValues: row.iterationValues } : {})
   };
 }
 

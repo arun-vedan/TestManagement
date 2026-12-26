@@ -243,4 +243,45 @@ describe('automated results land on test cases (RS-01, live)', () => {
       await other.cleanup();
     }
   });
+
+  // PB-06: a data-driven run. Each dataset row is its own job and its own
+  // iteration row, all in one run; a named run gets its missing iteration rows.
+  it('runs each dataset row as its own iteration of one run, with its data values', async () => {
+    const ds = await fx.owner.post('/api/v1/dataset', { title: 'PB-06 live logins', columns: ['email'], rows: [['ann@example.com'], ['bob@example.com']] });
+    expect(ds.status).toBe(201);
+    try {
+      expect((await fx.owner.put(`/api/v1/testrepo/${testCaseMongoId}`, { datasetId: ds.data.data._id })).status).toBe(200);
+      const queued = await fx.owner.post('/api/v1/jobs', { testCaseId, env, dataRows: 'all' });
+      expect(queued.status).toBe(201);
+      expect(queued.data.jobs).toHaveLength(2);
+      const batchId = queued.data.batchId;
+      for (let i = 0; i < 2; i += 1) {
+        const claimed = await agent.post('/api/v1/agent/jobs/claim', { waitMs: 0 }, asRunner());
+        expect(claimed.data.data.data).toEqual({ email: i === 0 ? 'ann@example.com' : 'bob@example.com' });
+        const id = claimed.data.data.jobId;
+        await agent.post(`/api/v1/agent/jobs/${id}/steps`, { index: 0, keyword: 'open', summary: 'step 1', status: 'passed', durationMs: 5 }, asRunner());
+        await agent.post(`/api/v1/agent/jobs/${id}/complete`, i === 0 ? { status: 'passed' } : { status: 'failed', error: { kind: 'assertion', message: 'nope' } }, asRunner());
+      }
+      let run;
+      for (let t = 0; t < 60 && !(run && run.TestCases.length === 2); t += 1) {
+        await sleep(500);
+        const list = await fx.owner.get('/api/v1/testexecution', { params: { automationBatchId: batchId } });
+        run = (list.data.data || [])[0];
+      }
+      expect(run).toBeDefined();
+      runIds.push(run._id);
+      const rows = [...run.TestCases].sort((a, b) => a.iterationIndex - b.iterationIndex);
+      expect(rows.map((r) => [r.iterationIndex, r.TestStatus, r.iterationValues && r.iterationValues.email])).toEqual([
+        [0, 'Pass', 'ann@example.com'],
+        [1, 'Fail', 'bob@example.com']
+      ]);
+      const forCase = await fx.as.viewer.get(`/api/v1/testexecution/runs-for-case?testCaseId=${testCaseId}`);
+      expect(forCase.status).toBe(200);
+      expect(forCase.data.data.find((r) => r.runId === run._id)).toMatchObject({ iterations: [0, 1], source: 'automation' });
+    } finally {
+      await fx.owner.put(`/api/v1/testrepo/${testCaseMongoId}`, { datasetId: null });
+      await fx.owner.delete(`/api/v1/dataset/${ds.data.data._id}`);
+    }
+  });
 });
+

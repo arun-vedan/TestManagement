@@ -13,7 +13,8 @@ const {
   wildcardSearch,
   bulkUpdateTestExecutions,
   bulkDeleteTestExecutions,
-  getAutomationResults
+  getAutomationResults,
+  getRunsForCase
 } = require('../controllers/testexecution');
 const { ingestResults } = require('../controllers/ingest');
 
@@ -69,6 +70,8 @@ router
 
 // RS-02 -- literal sub-route, so it sits ahead of '/:id' with the others.
 router.route('/automation-results').get(keycloak.protect(), requireProjectScope(), authorize('read'), getAutomationResults)
+// PB-06: the runs that hold a case (before '/:id', like automation-results).
+router.route('/runs-for-case').get(keycloak.protect(), requireProjectScope(), authorize('read'), getRunsForCase)
 router.route('/getexecutiontc').get(keycloak.protect(), requireProjectScope(), authorize('read'), getExecutionTestCaseDetails)
 router.route('/updateteststep').put(keycloak.protect(), requireProjectScope(), authorize('write'), updateTestStep)
 router.route('/updateattachment').put(keycloak.protect(), requireProjectScope(), authorize('write'), updateAttachment)

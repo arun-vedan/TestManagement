@@ -23,7 +23,10 @@ const seconds = (ms?: number) => (ms === undefined ? '' : `${(ms / 1000).toFixed
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : '');
 
 function summaryLine(r: AutomationResult): string {
-    return [r.automationVersion ? `v${r.automationVersion}` : null, r.environmentName || 'no environment', r.runName, when(r.finishedAt), seconds(r.durationMs)]
+    const values = r.iterationValues ? Object.entries(r.iterationValues).map(([k, v]) => `${k} = ${v}`).join(', ') : '';
+    // PB-06: an iteration of a data-driven run says which row it ran with.
+    const run = values || (r.iterationIndex ?? 0) > 0 ? `${r.runName} · iteration ${r.iterationIndex ?? 0}${values ? ` (${values})` : ''}` : r.runName;
+    return [r.automationVersion ? `v${r.automationVersion}` : null, r.environmentName || 'no environment', run, when(r.finishedAt), seconds(r.durationMs)]
         .filter(Boolean)
         .join(' · ');
 }
