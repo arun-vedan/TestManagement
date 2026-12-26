@@ -242,4 +242,25 @@ describe('record jobs (RC-01)', () => {
     const claimCall = orch.calls.find((c) => c.path === '/api/v1/agent/jobs/claim');
     expect(claimCall!.body.kinds).toEqual(['run', 'record']);
   });
+
+  test("a job's headed, viewport and locale shape the browser session (PB-04)", async () => {
+    const sessions: any[] = [];
+    const engineFactory = () => {
+      const real = new PlaywrightEngine();
+      const start = real.start.bind(real);
+      real.start = async (session) => {
+        sessions.push(session);
+        return start({ ...session, headless: true });
+      };
+      return real;
+    };
+    orch.jobs.push({ ...job('JOB-12'), headed: true, viewport: { width: 1024, height: 700 }, locale: 'de-DE' });
+    await runAgent(options({ engineFactory }));
+    expect(sessions[0]).toMatchObject({ headless: false, viewport: { width: 1024, height: 700 }, locale: 'de-DE' });
+    orch.jobs.push(job('JOB-13'));
+    await runAgent(options({ engineFactory, headed: true }));
+    expect(sessions[1]).toMatchObject({ headless: false });
+    expect(sessions[1].viewport).toBeUndefined();
+  });
 });
+

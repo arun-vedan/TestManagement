@@ -99,7 +99,14 @@ async function runJob(job: ClaimedJob, o: AgentOptions): Promise<void> {
     engine: o.engineFactory(),
     elements: staticElements(job.elements as Record<string, Locator[]>),
     context: { env: job.env, data: job.data, vars: {}, secrets: layeredSecrets(fetched, o.secrets) },
-    session: { browser: job.browser, headless: !o.headed, outputDir: path.join(o.outputDir, job.jobId) },
+    // PB-04: the job's own choices win over this agent's --headed default.
+    session: {
+      browser: job.browser,
+      headless: job.headed !== undefined ? !job.headed : !o.headed,
+      ...(job.viewport ? { viewport: job.viewport } : {}),
+      ...(job.locale ? { locale: job.locale } : {}),
+      outputDir: path.join(o.outputDir, job.jobId)
+    },
     onStep: async (record) => {
       const { status, durationMs, error } = record.result;
       o.log(`${job.jobId} step ${record.index + 1} ${status} ${durationMs} ms  ${record.summary}${error ? `: ${error.message}` : ''}`);

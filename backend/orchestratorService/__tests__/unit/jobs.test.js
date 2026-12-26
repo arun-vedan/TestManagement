@@ -30,10 +30,14 @@ const ENVIRONMENTS = {
 const RUN_ID = '65a1b2c3d4e5f60718293a50';
 const RUNS = { [RUN_ID]: { id: RUN_ID, name: 'Run-9', rows: [{ testCaseId: 'TC-1', iterationIndex: 0 }, { testCaseId: 'TC-5', iterationIndex: 0 }] } };
 
-function fakeClients({ versions = { 'TC-1': { 1: loginSpec(), 2: loginSpec() } }, elements = loginElements(), down = null, environments = ENVIRONMENTS, runs = RUNS, summaries = { 'TC-1': 'Log in' }, groups = {} } = {}) {
+function fakeClients({ versions = { 'TC-1': { 1: loginSpec(), 2: loginSpec() } }, elements = loginElements(), down = null, environments = ENVIRONMENTS, runs = RUNS, summaries = { 'TC-1': 'Log in' }, groups = {}, datasets = { 'TC-1': { columns: ['email', 'note'], rows: [['ann@example.com', 'a'], ['bob@example.com', 'b'], ['cy@example.com', 'c']] } } } = {}) {
   const calls = [];
   return {
     calls,
+    async getTestCaseDataset(req, testCaseId) {
+      calls.push(['getTestCaseDataset', testCaseId]);
+      return datasets[testCaseId] || null;
+    },
     async getGroupVersion(req, id) {
       calls.push(['getGroupVersion', id]);
       return groups[id] ? { version: 1, group: groups[id] } : null;
@@ -629,10 +633,13 @@ describe('where a stored test’s result goes (RS-01)', () => {
   });
 
   test('a run without a row for the test case is refused', async () => {
-    const runs = { [RUN_ID]: { id: RUN_ID, name: 'Run-9', rows: [{ testCaseId: 'TC-5', iterationIndex: 0 }, { testCaseId: 'TC-1', iterationIndex: 1 }] } };
+    const runs = { [RUN_ID]: { id: RUN_ID, name: 'Run-9', rows: [{ testCaseId: 'TC-5', iterationIndex: 0 }] } };
     const resp = await queue(buildApp({ clients: fakeClients({ runs }) }).app, stored({ testExecutionId: RUN_ID }));
     expect(resp.status).toBe(400);
     expect(resp.body.error).toBe('Run-9 has no row for TC-1');
+    // PB-06 (ruling 3): the case being in the run is enough; a missing iteration row is added with the result.
+    const onlyLater = { [RUN_ID]: { id: RUN_ID, name: 'Run-9', rows: [{ testCaseId: 'TC-1', iterationIndex: 1 }] } };
+    expect((await queue(buildApp({ clients: fakeClients({ runs: onlyLater }) }).app, stored({ testExecutionId: RUN_ID }))).status).toBe(201);
   });
 
   test('an unreachable testPlanExecutionService is 502', async () => {
@@ -703,6 +710,72 @@ describe('queueing a stored test that uses step groups (AD-05)', () => {
     const resp = await queue(app, { ...loginJob(), spec: { ...loginSpec(), steps: [{ useGroup: { group: 'SS-4' } }] } });
     expect(resp.status).toBe(400);
     expect(resp.body.error).toMatch(/Step groups run from a saved test/);
+  });
+});
+
+// PB-06 / PB-04: a stored test run once per dataset row, on a chosen browser,
+// headed or not, with a viewport and locale.
+describe('data rows and run options (PB-06, PB-04)', () => {
+  const env = [{ name: 'baseUrl', value: 'http://x' }];
+
+  test('dataRows "all" queues one job per row, sharing a batch, each with its row as data', async () => {
+    const { app, store } = buildApp();
+    const resp = await queue(app, { testCaseId: 'TC-1', env, dataRows: 'all' });
+    expect(resp.status).toBe(201);
+    expect(resp.body.batchId).toMatch(/^BAT-[0-9]+$/);
+    expect(resp.body.jobs).toHaveLength(3);
+    expect(resp.body.data.jobId).toBe(resp.body.jobs[0].jobId);
+    expect(store.docs.map((j) => [j.iterationIndex, j.batchId === resp.body.batchId, Array.from(j.data, (d) => `${d.name}=${d.value}`).join('&')])).toEqual([
+      [0, true, 'email=ann@example.com&note=a'],
+      [1, true, 'email=bob@example.com&note=b'],
+      [2, true, 'email=cy@example.com&note=c']
+    ]);
+    expect(Array.from(store.docs[1].iterationValues, ({ name, value }) => ({ name, value }))).toEqual([{ name: 'email', value: 'bob@example.com' }, { name: 'note', value: 'b' }]);
+  });
+
+  test('dataRows picks rows by number', async () => {
+    const { app, store } = buildApp();
+    const resp = await queue(app, { testCaseId: 'TC-1', env, dataRows: [2] });
+    expect(resp.status).toBe(201);
+    expect(store.docs.map((j) => j.iterationIndex)).toEqual([2]);
+  });
+
+  test.each([
+    ['no dataset bound', { dataRows: 'all' }, { datasets: {} }, /TC-1 has no dataset/],
+    ['a row past the end', { dataRows: [3] }, {}, /row 3/],
+    ['rows as text', { dataRows: 'some' }, {}, /dataRows/],
+    ['rows with an inline spec', { dataRows: 'all', spec: loginSpec(), testCaseId: undefined }, {}, /stored test/],
+    ['data and dataRows together', { dataRows: 'all', data: [{ name: 'email', value: 'x' }] }, {}, /either data or dataRows/],
+    ['a row missing a needed value', { dataRows: 'all' }, { datasets: { 'TC-1': { columns: ['note'], rows: [['a']] } } }, /Row 0 has no value for data.email/]
+  ])('%s is 400 and queues nothing', async (_l, body, over, message) => {
+    const { app, store } = buildApp({ clients: fakeClients(over) });
+    const b = { testCaseId: 'TC-1', env, ...body };
+    for (const k of Object.keys(b)) if (b[k] === undefined) delete b[k];
+    const resp = await queue(app, b);
+    expect(resp.status).toBe(400);
+    expect(resp.body.error).toMatch(message);
+    expect(store.docs).toHaveLength(0);
+  });
+
+  test('headed, viewport and locale are kept on the job; bad ones are 400', async () => {
+    const { app, store } = buildApp();
+    const ok = await queue(app, { testCaseId: 'TC-1', env, data: [{ name: 'email', value: 'a' }], browser: 'firefox', headed: true, viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
+    expect(ok.status).toBe(201);
+    expect(store.docs[0]).toMatchObject({ browser: 'firefox', headed: true, locale: 'en-GB' });
+    expect(store.docs[0].viewport).toMatchObject({ width: 1280, height: 720 });
+    expect(Array.from(store.docs[0].requiredCapabilities)).toEqual(['engine:playwright', 'browser:firefox']);
+    for (const bad of [{ headed: 'yes' }, { viewport: { width: 100, height: 720 } }, { viewport: { width: 1280 } }, { locale: 'english please' }]) {
+      const r = await queue(app, { testCaseId: 'TC-1', env, data: [{ name: 'email', value: 'a' }], ...bad });
+      expect(r.status).toBe(400);
+    }
+  });
+
+  test('GET /jobs?batchId lists a batch', async () => {
+    const { app } = buildApp();
+    const made = await queue(app, { testCaseId: 'TC-1', env, dataRows: 'all' });
+    await queue(app, { testCaseId: 'TC-1', env, data: [{ name: 'email', value: 'x' }] });
+    const list = await request(app).get(`/api/v1/jobs?batchId=${made.body.batchId}`);
+    expect(list.body.data.map((j) => j.iterationIndex).sort()).toEqual([0, 1, 2]);
   });
 });
 

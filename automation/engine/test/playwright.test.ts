@@ -272,3 +272,19 @@ describe('PlaywrightEngine editor depth', () => {
     expect(await engine.run({ keyword: 'capture', element: Qty, as: 'q' })).toMatchObject({ status: 'passed', captured: '2' });
   });
 });
+
+// PB-04: the same steps on Firefox and WebKit, with a viewport and a locale.
+describe('PlaywrightEngine on every browser', () => {
+  test.each(['firefox', 'webkit'] as const)('%s logs in and checks the banner', async (browser) => {
+    await engine.start(session({ browser }));
+    await logIn();
+    expect(await engine.run({ keyword: 'expect', element: Banner, contains: 'Welcome' })).toMatchObject({ status: 'passed' });
+  });
+
+  test('the viewport and locale reach the page', async () => {
+    await engine.start(session({ viewport: { width: 800, height: 600 }, locale: 'de-DE' }));
+    expect(await engine.run({ keyword: 'open', url: `${app.url}/login` })).toMatchObject({ status: 'passed' });
+    const page = (engine as unknown as { page: import('playwright-core').Page }).page;
+    expect(await page.evaluate(() => [window.innerWidth, navigator.language])).toEqual([800, 'de-DE']);
+  });
+});

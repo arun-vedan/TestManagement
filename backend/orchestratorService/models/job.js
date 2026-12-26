@@ -50,6 +50,14 @@ const jobSchema = new mongoose.Schema(
     env: { type: [namedValueSchema], default: [] },
     data: { type: [namedValueSchema], default: [] },
     browser: { type: String, enum: ['chromium', 'firefox', 'webkit'], default: 'chromium' },
+    // PB-04: shown on screen or not, the page size and the language; absent = the runner's defaults.
+    headed: { type: Boolean },
+    viewport: { type: new mongoose.Schema({ width: { type: Number }, height: { type: Number } }, { _id: false }), default: undefined },
+    locale: { type: String },
+    // PB-06: one job per dataset row; the row number, its values, and the batch they share.
+    batchId: { type: String, index: true },
+    iterationIndex: { type: Number },
+    iterationValues: { type: [namedValueSchema], default: undefined },
     // Set when the job was queued from a stored test (AD-11, RS-01): which
     // test case and which of its automation versions it runs. Absent on
     // jobs queued with an inline spec.

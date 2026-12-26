@@ -49,6 +49,29 @@ const isLocator = (l) =>
   l.value.length > 0 &&
   (l.name === undefined || typeof l.name === 'string');
 
+const LOCALE_RE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
+const MAX_DATA_ROWS = 100;
+
+/** PB-04: { headed, viewport, locale } from the body, or { error }. */
+function runOptions(body) {
+  const out = {};
+  if (body.headed !== undefined) {
+    if (typeof body.headed !== 'boolean') return { error: 'headed must be true or false' };
+    out.headed = body.headed;
+  }
+  if (body.viewport !== undefined) {
+    const v = body.viewport;
+    const ok = (n) => Number.isInteger(n) && n >= 320 && n <= 3840;
+    if (!v || typeof v !== 'object' || !ok(v.width) || !ok(v.height)) return { error: 'viewport must be { width, height }, each a whole number from 320 to 3840' };
+    out.viewport = { width: v.width, height: v.height };
+  }
+  if (body.locale !== undefined) {
+    if (typeof body.locale !== 'string' || !LOCALE_RE.test(body.locale)) return { error: 'locale must be a language tag such as en-GB' };
+    out.locale = body.locale;
+  }
+  return { options: out };
+}
+
 /** Returns an error message, or null when the job can run. */
 function checkRunnable({ spec, elements, env, data, browser }) {
   const needs = specRequirements(spec);
@@ -133,7 +156,9 @@ function createJobControllers({ Job, EnvironmentSettings, nextSequence, auditFn,
       throw err;
     }
     if (!run) return new ErrorResponse('Run not found', 404);
-    if (!run.rows.some((r) => r.testCaseId === testCaseId && r.iterationIndex === 0)) {
+    // PB-06: an iteration the run lacks gets its row when the result arrives, so
+    // only the case itself must be in the run.
+    if (!run.rows.some((r) => r.testCaseId === testCaseId)) {
       return new ErrorResponse(`${run.name} has no row for ${testCaseId}`, 400);
     }
     return { id: run.id, name: run.name };
@@ -166,25 +191,70 @@ function createJobControllers({ Job, EnvironmentSettings, nextSequence, auditFn,
       run = await intoRun(req, body.testExecutionId, source.testCaseId);
       if (run instanceof ErrorResponse) return next(run);
     }
+    const opts = runOptions(body);
+    if (opts.error) return next(new ErrorResponse(opts.error, 400));
+
+    // PB-06: one job per dataset row, sharing a batch. Without dataRows, one job.
+    let iterations = [null];
+    if (body.dataRows !== undefined) {
+      if (!source.testCaseId) return next(new ErrorResponse('dataRows needs a stored test (testCaseId)', 400));
+      if (body.data !== undefined) return next(new ErrorResponse('Send either data or dataRows, not both', 400));
+      if (body.dataRows !== 'all' && !(Array.isArray(body.dataRows) && body.dataRows.length > 0 && body.dataRows.every((n) => Number.isInteger(n) && n >= 0))) {
+        return next(new ErrorResponse('dataRows must be "all" or a list of row numbers from 0', 400));
+      }
+      let dataset;
+      try {
+        dataset = await clients.getTestCaseDataset(req, source.testCaseId);
+      } catch (err) {
+        if (err instanceof DownstreamError) return next(new ErrorResponse(err.message, err.status));
+        throw err;
+      }
+      if (!dataset) return next(new ErrorResponse(`${source.testCaseId} has no dataset to take rows from`, 400));
+      const numbers = body.dataRows === 'all' ? dataset.rows.map((_r, i) => i) : [...new Set(body.dataRows)];
+      if (numbers.length > MAX_DATA_ROWS) return next(new ErrorResponse(`At most ${MAX_DATA_ROWS} rows run at once`, 400));
+      const past = numbers.find((n) => n >= dataset.rows.length);
+      if (past !== undefined) return next(new ErrorResponse(`${source.testCaseId}'s dataset has no row ${past} (it has ${dataset.rows.length})`, 400));
+      if (numbers.length === 0) return next(new ErrorResponse(`${source.testCaseId}'s dataset has no rows`, 400));
+      iterations = numbers.map((n) => ({ index: n, values: dataset.columns.map((name, c) => ({ name, value: String(dataset.rows[n][c] ?? '') })) }));
+    }
+
     const bodyEnv = body.env === undefined ? [] : body.env;
-    const job = {
+    const base = {
       spec,
       elements: source.elements === undefined ? [] : source.elements,
       env: environment && Array.isArray(bodyEnv) ? [...environment.env, ...bodyEnv] : bodyEnv,
-      data: body.data === undefined ? [] : body.data,
       browser: body.browser === undefined ? 'chromium' : body.browser
     };
-    const problem = checkRunnable(job);
-    if (problem) return next(new ErrorResponse(problem, 400));
+    const jobs = [];
+    for (const it of iterations) {
+      const job = { ...base, data: it ? it.values : body.data === undefined ? [] : body.data };
+      const problem = checkRunnable(job);
+      if (problem) return next(new ErrorResponse(it ? `Row ${it.index} ${problem.replace(/^No value for/, 'has no value for')}` : problem, 400));
+      jobs.push(job);
+    }
 
     // Keep only the fields the job needs, so nothing else in the body is stored.
-    job.elements = job.elements.map(({ name, locators }) => ({ name, locators: locators.map(({ strategy, value, name: n }) => ({ strategy, value, ...(n !== undefined ? { name: n } : {}) })) }));
-    job.env = job.env.map(({ name, value }) => ({ name, value }));
-    job.data = job.data.map(({ name, value }) => ({ name, value }));
-    const id = await nextSequence();
+    const cleanElements = base.elements.map(({ name, locators }) => ({ name, locators: locators.map(({ strategy, value, name: n }) => ({ strategy, value, ...(n !== undefined ? { name: n } : {}) })) }));
+    const cleanEnv = base.env.map(({ name, value }) => ({ name, value }));
     const sub = actor(req);
-    const created = await Job.create({
+    const createdJobs = [];
+    let batchId;
+    for (let i = 0; i < jobs.length; i += 1) {
+      const it = iterations[i];
+      const job = { ...jobs[i], elements: cleanElements, env: cleanEnv, data: jobs[i].data.map(({ name, value }) => ({ name, value })) };
+      const id = await nextSequence();
+      if (it && !batchId) batchId = `BAT-${id}`;
+      createdJobs.push(await createOne(job, id, it, batchId));
+    }
+    const data = createdJobs[0].toJSON();
+    for (const created of createdJobs) await auditFn(req, { entityType: 'job', entityId: created.jobId, action: 'create', after: created.toJSON() });
+    res.status(201).json({ success: true, data, ...(batchId ? { batchId, jobs: createdJobs.map((j) => j.toJSON()) } : {}) });
+
+    function createOne(job, id, it, batch) {
+      return Job.create({
       ...job,
+      ...opts.options,
+      ...(it ? { batchId: batch, iterationIndex: it.index, iterationValues: it.values } : {}),
       id,
       jobId: `JOB-${id}`,
       projectId: req.projectScope.projectId,
@@ -201,16 +271,15 @@ function createJobControllers({ Job, EnvironmentSettings, nextSequence, auditFn,
       queuedAt: now(),
       createdBy: sub,
       updatedBy: sub
-    });
-    const data = created.toJSON();
-    await auditFn(req, { entityType: 'job', entityId: created.jobId, action: 'create', after: data });
-    res.status(201).json({ success: true, data });
+      });
+    }
   });
 
   const list = asyncHandler(async (req, res) => {
     await expireStale(Job, scoped(req), now());
     const filter = scoped(req);
     if (typeof req.query.status === 'string') filter.status = req.query.status;
+    if (typeof req.query.batchId === 'string') filter.batchId = req.query.batchId;
     const jobs = await Job.find(filter).sort({ id: -1 }).limit(200);
     res.status(200).json({ success: true, count: jobs.length, data: jobs });
   });

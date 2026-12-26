@@ -47,7 +47,11 @@ function resultEvent(job) {
     environmentId: j.environmentId,
     environmentNumericId: j.environmentNumericId,
     environmentName: j.environmentName,
-    createdBy: j.createdBy
+    createdBy: j.createdBy,
+    // PB-06: which iteration of which batch, and its row (dataset content, never env or secrets).
+    batchId: j.batchId,
+    iterationIndex: j.batchId ? j.iterationIndex : undefined,
+    iterationValues: j.batchId && j.iterationValues ? j.iterationValues.map(({ name, value }) => ({ name, value })) : undefined
   };
   for (const k of Object.keys(event)) if (event[k] === undefined) delete event[k];
   return event;

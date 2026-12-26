@@ -111,6 +111,17 @@ function createClients({ request = requestWithRetry, env = process.env } = {}) {
       };
     },
 
+    /** PB-06: { columns, rows } of the test case's bound dataset, or null when it has none. */
+    async getTestCaseDataset(req, testCaseId) {
+      const tc = await call('testRepoService', { method: 'get', path: `/api/v1/testrepo?TestCaseId=${encodeURIComponent(testCaseId)}`, headers: forwardHeaders(req) });
+      const found = ((tc.data && tc.data.data) || []).find((t) => t.TestCaseId === testCaseId);
+      if (!found || !found.datasetId) return null;
+      const ds = await call('testRepoService', { method: 'get', path: `/api/v1/dataset/${encodeURIComponent(String(found.datasetId))}`, headers: forwardHeaders(req) }, { notFoundIsNull: true });
+      if (!ds) return null;
+      const { columns, rows } = ds.data.data;
+      return { columns: columns || [], rows: rows || [] };
+    },
+
     /** RS-01: the test case's summary, for the run row, or null. */
     async getTestCaseSummary(req, testCaseId) {
       const resp = await call('testRepoService', {

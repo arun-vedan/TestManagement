@@ -112,7 +112,7 @@ function createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs = 250
         return undefined;
       }
       if (job) {
-        const { jobId, spec, elements, env, data, browser, secretNames, kind, record, testCaseId } = job.toJSON();
+        const { jobId, spec, elements, env, data, browser, secretNames, kind, record, testCaseId, headed, viewport, locale } = job.toJSON();
         return res.status(200).json({
           success: true,
           data: {
@@ -124,6 +124,10 @@ function createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs = 250
             data: toMap(data, 'value'),
             browser,
             secretNames: secretNames || [],
+            // PB-04: absent means the runner's own defaults.
+            ...(headed !== undefined ? { headed } : {}),
+            ...(viewport ? { viewport } : {}),
+            ...(locale ? { locale } : {}),
             ...(kind === 'record' ? { record, testCaseId } : {})
           }
         });

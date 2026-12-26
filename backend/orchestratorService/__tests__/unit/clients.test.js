@@ -5,7 +5,7 @@
 const { createClients, DownstreamError } = require('../../lib/clients');
 
 const req = { headers: { authorization: 'Bearer user-token' }, projectScope: { projectId: 7 }, correlationId: 'corr-1' };
-const env = { automationService: 'automationservice:3000', objectRepoService: 'objectrepo:3000' };
+const env = { automationService: 'automationservice:3000', objectRepoService: 'objectrepo:3000', testRepoService: 'testreposervice:3000' };
 const httpError = (status, data = {}) => Object.assign(new Error(`status ${status}`), { response: { status, data } });
 
 function fakeRequest(reply) {
@@ -73,6 +73,22 @@ describe('listElements (RC-01)', () => {
   test('a failure is 502 naming objectRepoService', async () => {
     const c = createClients({ request: async () => { throw httpError(500); }, env });
     await expect(c.listElements(req, 'a')).rejects.toMatchObject({ service: 'objectRepoService', status: 502 });
+  });
+});
+
+describe('getTestCaseDataset (PB-06)', () => {
+  test("reads the case, then its bound dataset's columns and rows, with the caller token", async () => {
+    const { calls, request } = fakeRequest((c) =>
+      c.url.includes('/api/v1/testrepo') ? { data: { data: [{ TestCaseId: 'TC-3', datasetId: 'ds1' }] } } : { data: { data: { columns: ['email'], rows: [['a@b']] } } }
+    );
+    expect(await createClients({ request, env }).getTestCaseDataset(req, 'TC-3')).toEqual({ columns: ['email'], rows: [['a@b']] });
+    expect(calls.map((c) => c.url)).toEqual(['http://testreposervice:3000/api/v1/testrepo?TestCaseId=TC-3', 'http://testreposervice:3000/api/v1/dataset/ds1']);
+    expect(calls[1].headers.Authorization).toBe('Bearer user-token');
+  });
+
+  test('null when the case has no dataset', async () => {
+    const { request } = fakeRequest(() => ({ data: { data: [{ TestCaseId: 'TC-3' }] } }));
+    expect(await createClients({ request, env }).getTestCaseDataset(req, 'TC-3')).toBeNull();
   });
 });
 

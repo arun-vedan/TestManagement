@@ -636,4 +636,13 @@ describe('record jobs', () => {
     expect(first.body.data.kind).toBe('record');
     expect((await claim(app, token)).status).toBe(204);
   });
+
+  test('the claim carries headed, viewport and locale when the job sets them (PB-04)', async () => {
+    const { app, runners, jobs } = buildApp();
+    const { token } = await addRunner(runners);
+    await addJob(jobs, { headed: true, viewport: { width: 1280, height: 720 }, locale: 'de-DE' });
+    const resp = await claim(app, token);
+    expect(resp.body.data).toMatchObject({ headed: true, viewport: { width: 1280, height: 720 }, locale: 'de-DE' });
+  });
 });
+

@@ -122,3 +122,25 @@ describe('publishPending', () => {
     expect(jobs.docs[0].resultState).toBe('pending');
   });
 });
+
+// PB-06: an iteration's event names its batch, its row number and the row's
+// values (dataset content, shown on the run as manual iterations are). The
+// job's own data list still never travels.
+describe('iteration events (PB-06)', () => {
+  test('carry batchId, iterationIndex and iterationValues, and still no data or env', async () => {
+    const jobs = memoryStore(Job);
+    const job = await finishedJob(jobs, { batchId: 'BAT-9', iterationIndex: 2, iterationValues: [{ name: 'email', value: 'cy@example.com' }] });
+    const event = resultEvent(job);
+    expect(event).toMatchObject({ batchId: 'BAT-9', iterationIndex: 2, iterationValues: [{ name: 'email', value: 'cy@example.com' }] });
+    expect(JSON.stringify(event)).not.toContain('data-value-not-for-events');
+    expect(JSON.stringify(event)).not.toContain('staging.invalid');
+  });
+
+  test('a single job carries none of them', async () => {
+    const jobs = memoryStore(Job);
+    const event = resultEvent(await finishedJob(jobs));
+    expect(event.batchId).toBeUndefined();
+    expect(event.iterationIndex).toBeUndefined();
+    expect(event.iterationValues).toBeUndefined();
+  });
+});

@@ -15,6 +15,10 @@ export interface ClaimedJob {
   env: Record<string, string>;
   data: Record<string, string>;
   browser: 'chromium' | 'firefox' | 'webkit';
+  /** PB-04: set by the user when queueing; absent means this agent's defaults. */
+  headed?: boolean;
+  viewport?: { width: number; height: number };
+  locale?: string;
   /** AM-16: the job's environment secrets the spec uses; fetch them with jobSecrets. */
   secretNames?: string[];
 }
