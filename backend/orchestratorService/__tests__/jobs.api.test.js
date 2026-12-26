@@ -110,6 +110,21 @@ describe('orchestratorService jobs (live)', () => {
       expect(resp.data.data.elements.map((e) => e.name).sort()).toEqual(loginJob().elements.map((e) => e.name).sort());
     });
 
+    it('an element deleted from the object repository is 400 at queue time', async () => {
+      const removed = elementIds.pop();
+      await client.delete(`/api/v1/objectrepo/elements/${removed}`, auth());
+      const { env, data } = loginJob();
+      const resp = await client.post('/api/v1/jobs', { testCaseId, env, data }, auth());
+      expect(resp.status).toBe(400);
+      expect(resp.data.error).toMatch(/is not in the object repository for live-jobs-/);
+    });
+
+    it('a test case with no automated test is 404', async () => {
+      const resp = await client.post('/api/v1/jobs', { testCaseId: 'TC-999999999' }, auth());
+      expect(resp.status).toBe(404);
+    });
+
+    // Saves a later version, so it runs last in this block.
     it('a step group is expanded at queue time, with its parameter filled (AD-05)', async () => {
       const ss = await client.post('/api/v1/sharedstep', { title: 'Sign in (live group)', steps: [] }, auth());
       expect(ss.status).toBe(201);
@@ -128,20 +143,6 @@ describe('orchestratorService jobs (live)', () => {
       } finally {
         await client.delete(`/api/v1/sharedstep/${ss.data.data._id}`, auth());
       }
-    });
-
-    it('an element deleted from the object repository is 400 at queue time', async () => {
-      const removed = elementIds.pop();
-      await client.delete(`/api/v1/objectrepo/elements/${removed}`, auth());
-      const { env, data } = loginJob();
-      const resp = await client.post('/api/v1/jobs', { testCaseId, env, data }, auth());
-      expect(resp.status).toBe(400);
-      expect(resp.data.error).toMatch(/is not in the object repository for live-jobs-/);
-    });
-
-    it('a test case with no automated test is 404', async () => {
-      const resp = await client.post('/api/v1/jobs', { testCaseId: 'TC-999999999' }, auth());
-      expect(resp.status).toBe(404);
     });
   });
 });

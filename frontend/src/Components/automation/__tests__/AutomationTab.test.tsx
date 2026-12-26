@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
 import theme from '../../../Theme/theme';
 import { AutomationTab } from '../AutomationTab';
-import { getVersion, listRunners, listVersions } from '../../../api/automationApi';
+import { getVersion, listGroups, listRunners, listVersions } from '../../../api/automationApi';
 import { getDataset } from '../../../api/datasetApi';
 import { usePermissions } from '../../../Hooks/usePermissions';
 import { Action, roleCan, Role } from '../../../permissions';
@@ -11,7 +11,7 @@ import { Action, roleCan, Role } from '../../../permissions';
 // AD-01/AD-11: the Automation tab on a saved test case. The editor, the run
 // panel and the results list have their own tests; here they are stand-ins
 // that show what the tab hands them.
-jest.mock('../../../api/automationApi', () => ({ ...jest.requireActual('../../../api/automationApi'), listVersions: jest.fn(), getVersion: jest.fn(), listRunners: jest.fn() }));
+jest.mock('../../../api/automationApi', () => ({ ...jest.requireActual('../../../api/automationApi'), listVersions: jest.fn(), getVersion: jest.fn(), listRunners: jest.fn(), listGroups: jest.fn() }));
 jest.mock('../../../Hooks/usePermissions', () => ({ usePermissions: jest.fn() }));
 jest.mock('../../../workbench/detail/AssigneeSelect', () => ({ useUserDirectory: () => ({ data: [{ id: 'kc-asha', username: 'asha' }] }) }));
 jest.mock('../StepEditorDialog', () => ({
@@ -80,6 +80,18 @@ beforeEach(() => {
     jest.clearAllMocks();
     mockGetVersion.mockImplementation(async (_tc: string, n: number) => (n === 1 ? V1 : V3));
     mockRunners.mockResolvedValue([]);
+});
+
+describe('step groups in the steps list (AD-05)', () => {
+    it('names a used group by its shared step title', async () => {
+        asRole('viewer');
+        (listGroups as jest.Mock).mockResolvedValue([{ sharedStepId: 'SS-4', version: 1, title: 'Log in as admin', application: 'shop', params: ['user'] }]);
+        mockGetVersion.mockResolvedValue(v(3, [{ useGroup: { group: 'SS-4', with: [{ name: 'user', value: 'ann' }] } }]));
+        mockVersions.mockResolvedValue([{ ...V3, spec: undefined }]);
+        renderTab();
+        const list = await screen.findByRole('list', { name: 'Steps of version 3' });
+        await waitFor(() => expect(within(list).getByRole('listitem')).toHaveTextContent('Use step group "Log in as admin" (SS-4) (user = "ann")'));
+    });
 });
 
 describe('dataset columns in the editor (AD-04)', () => {

@@ -4,7 +4,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import RestoreIcon from '@mui/icons-material/Restore';
 import AddIcon from '@mui/icons-material/Add';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Job, TestVersion, errorMessage, getVersion, listRunners, listVersions } from '../../api/automationApi';
+import { Job, TestVersion, errorMessage, getVersion, listGroups, listRunners, listVersions } from '../../api/automationApi';
 import FiberManualRecordIcon from '@mui/icons-material/FiberManualRecord';
 import { RecordPanel } from './RecordPanel';
 import { getDataset } from '../../api/datasetApi';
@@ -58,6 +58,9 @@ export function AutomationTab({ testCaseId, datasetId, onBindDataset = noBinding
     // before it deploys) the button is hidden, as Run is.
     const runnersQuery = useQuery({ queryKey: ['automation', getCurrentProjectId(), 'runners'], queryFn: listRunners, staleTime: 15_000 });
     const canRecord = canAuthor && runnersQuery.isSuccess;
+    // AD-05: group titles, so a "Use group" step reads by its shared step's name.
+    const groupsQuery = useQuery({ queryKey: ['automation', getCurrentProjectId(), 'groups'], queryFn: listGroups, staleTime: 30_000 });
+    const groupTitles = Object.fromEntries((groupsQuery.data ?? []).filter((g) => g.title).map((g) => [g.sharedStepId, g.title as string]));
     // AD-04: the bound dataset's columns, offered in the editor as ${data.x}.
     const datasetQuery = useQuery({ queryKey: ['automation', getCurrentProjectId(), 'dataset', datasetId], queryFn: () => getDataset(datasetId as string), enabled: Boolean(datasetId) });
 
@@ -214,7 +217,7 @@ export function AutomationTab({ testCaseId, datasetId, onBindDataset = noBinding
                     <Box component="ol" aria-label={`Steps of version ${current.version}`} sx={{ pl: 3, my: 1 }}>
                         {current.spec.steps.map((s, i) => (
                             <Typography component="li" key={i} variant="body2" sx={{ py: 0.25 }}>
-                                {describeStep(s)}
+                                {describeStep(s, groupTitles)}
                             </Typography>
                         ))}
                     </Box>
