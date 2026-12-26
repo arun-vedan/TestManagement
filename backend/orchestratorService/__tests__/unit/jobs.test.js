@@ -681,6 +681,8 @@ describe('queueing a stored test that uses step groups (AD-05)', () => {
     ]);
     expect(Array.from(job.elements, (e) => e.name).sort()).toEqual(['Home.Banner', 'Login.Email', 'Login.SignIn']);
     expect(clients.calls.filter((c) => c[0] === 'getGroupVersion').map((c) => c[1])).toEqual(['SS-4', 'SS-5']);
+    // Which version of each group ran (review minor).
+    expect(Array.from(job.groupVersions, ({ sharedStepId, version }) => ({ sharedStepId, version }))).toEqual([{ sharedStepId: 'SS-4', version: 1 }, { sharedStepId: 'SS-5', version: 1 }]);
   });
 
   test('a group with no automated steps, or a missing parameter, is 400 and queues nothing', async () => {

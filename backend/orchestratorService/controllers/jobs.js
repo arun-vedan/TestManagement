@@ -91,6 +91,7 @@ function createJobControllers({ Job, EnvironmentSettings, nextSequence, auditFn,
       const expanded = await withGroupsExpanded(req, stored.spec, clients);
       if (expanded.error) return new ErrorResponse(expanded.error, 400);
       stored.spec = expanded.spec;
+      stored.groupVersions = expanded.groupVersions;
       const names = [...specRequirements(stored.spec).elements];
       let elements = [];
       if (names.length > 0) {
@@ -103,7 +104,14 @@ function createJobControllers({ Job, EnvironmentSettings, nextSequence, auditFn,
       // RS-01: the summary only labels the result's run row, so a failure to
       // read it never stops the queue.
       const testCaseSummary = await clients.getTestCaseSummary(req, testCaseId).catch(() => null);
-      return { spec: stored.spec, elements, testCaseId, automationVersion: stored.version, ...(testCaseSummary ? { testCaseSummary } : {}) };
+      return {
+        spec: stored.spec,
+        elements,
+        testCaseId,
+        automationVersion: stored.version,
+        ...(stored.groupVersions && stored.groupVersions.length ? { groupVersions: stored.groupVersions } : {}),
+        ...(testCaseSummary ? { testCaseSummary } : {})
+      };
     } catch (err) {
       if (err instanceof DownstreamError) return new ErrorResponse(err.message, err.status);
       throw err;
@@ -183,6 +191,7 @@ function createJobControllers({ Job, EnvironmentSettings, nextSequence, auditFn,
       status: 'queued',
       requiredCapabilities: ['engine:playwright', `browser:${job.browser}`],
       ...(source.testCaseId ? { testCaseId: source.testCaseId, automationVersion: source.automationVersion } : {}),
+      ...(source.groupVersions ? { groupVersions: source.groupVersions } : {}),
       ...(source.testCaseSummary ? { testCaseSummary: source.testCaseSummary } : {}),
       ...(run ? { testExecutionId: run.id, runName: run.name } : {}),
       ...(environment && Number.isInteger(environment.numericId) ? { environmentNumericId: environment.numericId } : {}),

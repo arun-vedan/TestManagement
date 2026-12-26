@@ -362,7 +362,6 @@ export class PlaywrightEngine implements WebEngine {
 
   // AD-04: the element's text (a field's value), or one attribute.
   private async capture(element: ResolvedElement, attribute?: string): Promise<string> {
-    const loc = this.locate(element);
     let result = '';
     await this.act(element, 'read', async (l) => {
       await l.waitFor({ state: 'attached', timeout: this.timeoutMs });
@@ -373,7 +372,6 @@ export class PlaywrightEngine implements WebEngine {
       const tag = await l.evaluate((n) => n.tagName);
       result = ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) ? await l.inputValue({ timeout: this.timeoutMs }) : (await l.innerText({ timeout: this.timeoutMs })).trim();
     });
-    void loc;
     return result;
   }
 

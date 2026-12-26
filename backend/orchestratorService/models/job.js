@@ -55,6 +55,11 @@ const jobSchema = new mongoose.Schema(
     // jobs queued with an inline spec.
     testCaseId: { type: String },
     automationVersion: { type: Number },
+    // AD-05: the version of each step group expanded into the spec.
+    groupVersions: {
+      type: [new mongoose.Schema({ sharedStepId: { type: String }, version: { type: Number } }, { _id: false })],
+      default: undefined
+    },
     // RS-01: where a stored test's result goes. testExecutionId names an
     // existing run (testPlanExecutionService's _id) whose row for this test
     // case the result fills; without it the result gets a run of its own.

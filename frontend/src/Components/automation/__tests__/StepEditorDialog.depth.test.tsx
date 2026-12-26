@@ -167,4 +167,29 @@ describe('StepEditorDialog editor depth', () => {
         expect(saveVersion).not.toHaveBeenCalled();
         await waitFor(() => expect(onSaved).toHaveBeenCalled());
     });
+
+    it('keeps unsaved group edits when the parent re-renders with an equal group (review I1)', async () => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const props = (group: { sharedStepId: string; title: string; params: string[] }) => (
+            <QueryClientProvider client={client}>
+                <ThemeProvider theme={theme}>
+                    <StepEditorDialog open testCaseId="" initialSpec={null} baseVersion={0} environment={null} group={group} onClose={jest.fn()} onSaved={jest.fn()} onReload={jest.fn()} />
+                </ThemeProvider>
+            </QueryClientProvider>
+        );
+        const view = render(props({ sharedStepId: 'SS-4', title: 'Log in', params: [] }));
+        userEvent.type(screen.getByRole('textbox', { name: 'URL' }), 'https://x.test');
+        userEvent.type(screen.getByRole('textbox', { name: 'Parameters' }), 'user');
+        view.rerender(props({ sharedStepId: 'SS-4', title: 'Log in', params: [] }));
+        expect(screen.getByRole('textbox', { name: 'URL' })).toHaveValue('https://x.test');
+        expect(screen.getByRole('textbox', { name: 'Parameters' })).toHaveValue('user');
+    });
+
+    it('in group mode, the group being edited is not offered to Use group (review minor)', async () => {
+        renderEditor({ initialSpec: { ...stored, steps: [{ useGroup: { group: '' } }] }, baseVersion: 0, group: { sharedStepId: 'SS-4', title: 'Log in as admin', params: [] } });
+        await waitFor(() => expect(listGroups).toHaveBeenCalled());
+        fireEvent.mouseDown(within(step(1)).getByRole('combobox', { name: /Group/ }));
+        expect(screen.queryByRole('option', { name: 'Log in as admin (SS-4)' })).not.toBeInTheDocument();
+    });
 });
+

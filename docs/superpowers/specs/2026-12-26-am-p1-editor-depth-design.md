@@ -65,3 +65,17 @@ Every new keyword is additive (GR-7): every stored spec stays valid. Each one is
 2. `wait.seconds` is allowed but capped at 60 and linted. Cost: a fixed sleep can still make tests slow or flaky; lint nudges authors away from it.
 3. `expect.count` counts the element's FIRST locator only, the same locator a step would use. Cost: a fallback locator's count is not considered.
 4. The new keywords are web-only. A spec using them on the Selenium engine is refused by lint until slice 10.
+
+## Changes after the browser check and the whole-branch review (2026-12-26)
+- **Browser check:** a Use group step read as its bare SS id in the steps list; it now reads by the shared step's title.
+- **Review I1:** the group editor threw away unsaved edits when its parent re-rendered (a new but equal `group`
+  object reset the editor). The reset is now keyed on the group's values.
+- **Review I2:** with dataset columns known, `${data.x}` stopped warning although runs from the editor carry no data
+  row yet. The warning is back (slice 4 makes runs carry rows); a missing column is still named.
+- **Review I3:** deleting a shared step left its group expanding in tests. Reading a group now checks its shared step
+  still exists; if not, queueing a test that uses it fails with "Shared step SS-n was deleted…".
+- Minors fixed: expansion capped at 1000 steps; the job records which version of each group ran (`groupVersions`); a
+  group cannot use itself (refused at save, and not offered in its own picker); the wait-seconds field stays in range.
+- **Not built, recorded for the owner:** the planned lint rules "expect.count negative" (the field clamps at 0 and the
+  schema refuses negatives) and "new keywords refused on Selenium" (there is no Selenium engine until slice 10, which
+  must add it).

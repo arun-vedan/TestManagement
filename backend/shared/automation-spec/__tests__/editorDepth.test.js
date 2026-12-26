@@ -101,4 +101,11 @@ describe('expanding groups', () => {
     const deep = new Map([g(1, 2), g(2, 3), g(3, 4), g(4)]);
     expect(expandGroups(withSteps([{ useGroup: { group: 'SS-1' } }]), deep).errors[0]).toMatch(/deeper than 3/);
   });
+
+  test('an expansion past 1000 steps is refused (review minor)', () => {
+    const wide = (n, next) => [`SS-${n}`, { group: `SS-${n}`, application: 'app', params: [], steps: Array.from({ length: 200 }, () => (next ? { useGroup: { group: `SS-${next}` } } : { click: { element: 'A.B' } })) }];
+    const out = expandGroups(withSteps([{ useGroup: { group: 'SS-1' } }]), new Map([wide(1, 2), wide(2)]));
+    expect(out.errors[0]).toMatch(/more than 1000 steps/);
+  });
 });
+

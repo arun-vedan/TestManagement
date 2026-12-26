@@ -102,7 +102,10 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
         setConfirmClose(false);
         setParamsText(group ? group.params.join(', ') : '');
         setAdvanced(Boolean(initialSpec && initialSpec.steps.some((st) => ADVANCED_KEYWORDS.includes(stepKeyword(st) as EditableKeyword))));
-    }, [open, initialSpec, group]);
+        // Keyed on the group's values, not its object: a parent re-render passes an
+        // equal new object, and must not throw away unsaved edits (review I1).
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, initialSpec, group?.sharedStepId, group?.params.join(',')]);
     const params = Array.from(new Set(paramsText.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean)));
 
     // Unsaved work is never thrown away without asking (review I1).
@@ -119,7 +122,11 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
     const elements = useMemo(() => allElements.filter((e) => e.application === application), [allElements, application]);
 
     const groupsQuery = useQuery({ queryKey: ['automation', getCurrentProjectId(), 'groups'], queryFn: listGroups, enabled: open, staleTime: 30_000 });
-    const groups = useMemo(() => (groupsQuery.data ?? []).filter((g) => !application.trim() || g.application === application.trim()), [groupsQuery.data, application]);
+    // A group never uses itself (review minor): the one being edited is not offered.
+    const groups = useMemo(
+        () => (groupsQuery.data ?? []).filter((g) => (!application.trim() || g.application === application.trim()) && g.sharedStepId !== group?.sharedStepId),
+        [groupsQuery.data, application, group?.sharedStepId]
+    );
 
     const spec: AutomationSpec = { spec: 'srckube/v1', testCase: testCaseId, application: application.trim(), steps };
     const warnings = lintSpec(spec, {

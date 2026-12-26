@@ -45,6 +45,9 @@ function createGroupControllers({ GroupVersion, clients, auditFn }) {
     const validation = validateGroup(group);
     if (!validation.valid) return res.status(400).json({ success: false, error: 'The group is not a valid srckube/v1 step group', errors: validation.errors });
     if (group.group !== sharedStepId) return next(new ErrorResponse(`The group is for ${group.group}, not ${sharedStepId}`, 400));
+    if ((group.steps || []).some((st) => st && st.useGroup && st.useGroup.group === sharedStepId)) {
+      return next(new ErrorResponse(`${sharedStepId} cannot use itself`, 400));
+    }
 
     const latest = await latestOf(req, sharedStepId);
     const current = latest ? latest.version : 0;
@@ -104,6 +107,16 @@ function createGroupControllers({ GroupVersion, clients, auditFn }) {
     if (!SS_RE.test(sharedStepId)) return next(noGroup(sharedStepId));
     const latest = await latestOf(req, sharedStepId);
     if (!latest) return next(noGroup(sharedStepId));
+    // Review I3: a group whose shared step was deleted stops reading, so tests
+    // that use it fail at queue time with a clear reason instead of running it.
+    let shared;
+    try {
+      shared = await clients.getSharedStep(req, sharedStepId);
+    } catch (err) {
+      if (err instanceof DownstreamError) return next(new ErrorResponse(err.message, err.status));
+      throw err;
+    }
+    if (!shared) return next(new ErrorResponse(`Shared step ${sharedStepId} was deleted, so its automated steps can no longer be used`, 404));
     res.status(200).json({ success: true, data: latest });
   });
 

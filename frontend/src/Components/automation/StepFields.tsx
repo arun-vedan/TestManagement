@@ -246,7 +246,7 @@ export function StepFields({ step, elements, onChange, options, groups }: StepFi
                     <MenuItem value="seconds">a number of seconds</MenuItem>
                 </TextField>
                 {forSeconds ? (
-                    <TextField size="small" type="number" label="Seconds" value={w.seconds} inputProps={{ min: 0.1, max: 60, step: 0.5 }} onChange={(ev) => onChange({ wait: { seconds: Number(ev.target.value) || 0 } })} sx={{ width: 110 }} />
+                    <TextField size="small" type="number" label="Seconds" value={w.seconds} inputProps={{ min: 0.1, max: 60, step: 0.5 }} onChange={(ev) => onChange({ wait: { seconds: Math.min(60, Math.max(0.1, Number(ev.target.value) || 0.1)) } })} sx={{ width: 110 }} />
                 ) : (
                     <>
                         {picker(w.element ?? '', (element) => ({ wait: { ...w, element } }))}

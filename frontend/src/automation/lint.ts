@@ -115,9 +115,9 @@ export function lintSpec(spec: AutomationSpec, ctx: LintContext): LintWarning[] 
                     if (!env) add(`${ref.raw} needs an environment`);
                     else if (!bound.has(ref.name)) add(`${ref.raw} has no value in ${envLabel}`);
                 } else if (ref.namespace === 'data') {
-                    if (ctx.dataColumns) {
-                        if (!ctx.dataColumns.includes(ref.name)) add(`${ref.raw} is not a column of the test case's dataset`);
-                    } else add(`${ref.raw} has no value: runs from here carry no data row yet`);
+                    // Runs from the editor carry no data row yet (review I2), whatever the columns.
+                    if (ctx.dataColumns && !ctx.dataColumns.includes(ref.name)) add(`${ref.raw} is not a column of the test case's dataset`);
+                    else add(`${ref.raw} has no value: runs from here carry no data row yet`);
                 } else if (ref.namespace === 'vars' && !saved.has(ref.name)) {
                     add(`${ref.raw} is not saved by an earlier step`);
                 } else if (ref.namespace === 'params') {

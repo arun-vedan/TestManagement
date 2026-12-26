@@ -143,7 +143,10 @@ describe('lintSpec: editor depth', () => {
 
     it('a data reference is checked against the dataset columns when they are known', () => {
         const s = spec([{ fill: { ...E, value: '${data.email}' } }, { fill: { ...E, value: '${data.phone}' } }, { expectUrl: { contains: '/' } }]);
-        expect(messages(s, ctx({ dataColumns: ['email'] }))).toEqual(["Step 2: ${data.phone} is not a column of the test case's dataset"]);
+        expect(messages(s, ctx({ dataColumns: ['email'] }))).toEqual([
+            'Step 1: ${data.email} has no value: runs from here carry no data row yet',
+            "Step 2: ${data.phone} is not a column of the test case's dataset"
+        ]);
     });
 
     it('URL, title, value, attribute and count checks are assertions', () => {

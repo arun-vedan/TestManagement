@@ -115,4 +115,22 @@ describe('step groups (AD-05)', () => {
     expect(resp.status).toBe(201);
     expect(resp.body.warnings).toEqual(['Step group SS-5 has no automated steps yet']);
   });
+
+  test('a group whose shared step was deleted no longer reads, so tests stop expanding it (review I3)', async () => {
+    const steps = ['SS-4', 'SS-5'];
+    const { app } = buildApp({ clients: fakeClients({ sharedSteps: steps }) });
+    await save(app);
+    steps.splice(0, 1);
+    const resp = await request(app).get(`${BASE}/groups/SS-4`);
+    expect(resp.status).toBe(404);
+    expect(resp.body.error).toMatch(/SS-4 was deleted/);
+  });
+
+  test('a group that uses itself is refused at save (review minor)', async () => {
+    const { app } = buildApp();
+    const resp = await save(app, 'SS-4', { group: group({ steps: [{ useGroup: { group: 'SS-4' } }] }), baseVersion: 0 });
+    expect(resp.status).toBe(400);
+    expect(resp.body.error).toMatch(/cannot use itself/);
+  });
 });
+

@@ -6,6 +6,8 @@
 // each useGroup by the group's steps with ${params.x} filled from `with`.
 
 const MAX_DEPTH = 3;
+// A job is one document: wide groups nested three deep must not blow it up.
+const MAX_STEPS = 1000;
 
 function collectGroups(doc) {
   const ids = [];
@@ -63,7 +65,8 @@ function expandGroups(spec, groups) {
     return out;
   };
   const steps = expand(spec.steps || [], 0, [], spec.application);
+  if (steps.length > MAX_STEPS) errors.push(`The test expands to ${steps.length} steps with its groups, more than ${MAX_STEPS} steps`);
   return { spec: { ...spec, steps }, errors };
 }
 
-module.exports = { collectGroups, expandGroups, MAX_DEPTH };
+module.exports = { collectGroups, expandGroups, MAX_DEPTH, MAX_STEPS };
