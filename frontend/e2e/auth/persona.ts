@@ -213,11 +213,18 @@ export async function createE2EPersona(
   // them. The per-project `role` argument above stays the only thing deciding
   // that. (The API rejects anything other than org_admin/org_member with a
   // 400 naming both, which is how the role vocabulary was confirmed.)
-  await axios.post(
-    `${USER_SERVICE_URL}/organizations/${project1.organizationId}/members`,
-    { userId, role: 'org_member' },
-    { headers: { ...adminHeaders, 'Content-Type': 'application/json' } }
-  );
+  // Adding a project member now also adds them to the organization, so this
+  // answers 409 "already a member" on the current userService. Older stacks
+  // still need it, so it is kept and that answer is accepted.
+  await axios
+    .post(
+      `${USER_SERVICE_URL}/organizations/${project1.organizationId}/members`,
+      { userId, role: 'org_member' },
+      { headers: { ...adminHeaders, 'Content-Type': 'application/json' } }
+    )
+    .catch((err) => {
+      if (err?.response?.status !== 409) throw err;
+    });
 
   return { userId, username, password, cleanup: () => deleteE2EPersona(userId) };
 }

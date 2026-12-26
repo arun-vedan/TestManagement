@@ -1,4 +1,4 @@
-import { ThemeProvider } from '@mui/material';
+import { Box, ThemeProvider } from '@mui/material';
 import MainLayout from '../Components/Layout/MainLayout';
 import theme from '../Theme/theme';
 import { ObjectRepositoryView } from '../Components/automation/ObjectRepositoryView';
@@ -8,7 +8,10 @@ export default function ObjectRepository(): JSX.Element {
     return (
         <MainLayout>
             <ThemeProvider theme={theme}>
-                <ObjectRepositoryView />
+                {/* Clears the fixed app bar, as the Reports page does. */}
+                <Box mt="8vh">
+                    <ObjectRepositoryView />
+                </Box>
             </ThemeProvider>
         </MainLayout>
     );

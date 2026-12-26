@@ -47,10 +47,11 @@ export function ElementDetail({ element, canAuthor, canDelete, onSaved, onDelete
     const [confirming, setConfirming] = useState(false);
     const [deleteError, setDeleteError] = useState<string | null>(null);
 
+    // The saved element comes back through the parent after a save, so only
+    // the locators follow it; messages stay. Another element is a remount
+    // (the parent keys this by elementId).
     useEffect(() => {
         setLocators(element.locators);
-        setProblem(null);
-        setSaved(false);
     }, [element]);
 
     const usage = useQuery({
@@ -168,7 +169,7 @@ export function ElementDetail({ element, canAuthor, canDelete, onSaved, onDelete
                 <DialogContent>
                     <DialogContentText>
                         {users.length > 0
-                            ? `${users.map((u) => u.testCaseId).join(', ')} use this element. Their steps will fail with "not in the object repository" until it is created again.`
+                            ? `${users.map((u) => u.testCaseId).join(', ')} ${users.length === 1 ? 'uses' : 'use'} this element. Their steps will fail with "not in the object repository" until it is created again.`
                             : 'No automated test uses this element.'}
                     </DialogContentText>
                     {deleteError ? (

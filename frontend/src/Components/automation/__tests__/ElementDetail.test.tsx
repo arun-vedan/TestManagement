@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ElementDetail } from '../ElementDetail';
 import { deleteElement, getElementUsage, updateElementLocators } from '../../../api/automationApi';
@@ -115,5 +115,29 @@ describe('ElementDetail', () => {
         expect(screen.getByLabelText('Locator 1 value')).toBeDisabled();
         expect(screen.queryByRole('button', { name: 'Save locators' })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Delete element' })).not.toBeInTheDocument();
+    });
+
+    it('keeps the Saved message when the parent hands back the saved element (found in the browser check)', async () => {
+        const reordered = [SIGN_IN.locators[1], SIGN_IN.locators[0]];
+        mockUpdate.mockResolvedValueOnce({ ...SIGN_IN, locators: reordered });
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        function Parent() {
+            const [element, setElement] = require('react').useState(SIGN_IN);
+            return <ElementDetail element={element} canAuthor canDelete onSaved={setElement} onDeleted={() => undefined} />;
+        }
+        render(
+            <QueryClientProvider client={client}>
+                <Parent />
+            </QueryClientProvider>
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Move locator 2 up' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Save locators' }));
+        await waitFor(() => expect(mockUpdate).toHaveBeenCalled());
+        await act(async () => {
+            await new Promise((r) => setTimeout(r, 50));
+        });
+        expect(screen.getByText(/Saved\. Every test/)).toBeInTheDocument();
+        expect(screen.getByLabelText('Locator 1 value')).toHaveValue('sign-in');
+        expect(screen.getByRole('button', { name: 'Save locators' })).toBeDisabled();
     });
 });
