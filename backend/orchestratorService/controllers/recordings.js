@@ -52,6 +52,10 @@ function createRecordingControllers({ Job, Runner, EnvironmentSettings, nextSequ
 
     const runner = await Runner.findOne({ ...scoped(req), runnerId });
     if (!runner) return next(new ErrorResponse('Runner not found', 404));
+    // Review I3: a recording opens a browser on that machine and sends back what
+    // is typed there, so it runs only on a local agent the requester registered.
+    if (runner.kind !== 'local') return next(new ErrorResponse(`${runner.name} is a ${runner.kind} runner; record on a local agent`, 400));
+    if (runner.createdBy !== actor(req)) return next(new ErrorResponse(`${runner.name} is not yours: record on your own local agent`, 403));
     const seen = runner.lastSeenAt ? new Date(runner.lastSeenAt).getTime() : 0;
     if (runner.status !== 'online' || now().getTime() - seen > ONLINE_WITHIN_MS) {
       return next(new ErrorResponse(`${runner.name} is not online: start the srckube agent on it, then try again`, 409));

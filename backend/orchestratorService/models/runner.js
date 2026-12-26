@@ -33,6 +33,9 @@ const runnerSchema = new mongoose.Schema(
       default: [],
       validate: { validator: (v) => v.length <= MAX_CAPABILITIES, message: `At most ${MAX_CAPABILITIES} capabilities` }
     },
+    // RC-01: registered by someone without manage_runners, for their own
+    // computer. It takes only its owner's record jobs, never a run job.
+    personal: { type: Boolean, default: false },
     tokenHash: { type: String, required: true, select: false },
     // Enough of the token for a person to tell two runners apart; useless to an attacker.
     tokenPrefix: { type: String, required: true },

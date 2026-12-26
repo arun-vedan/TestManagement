@@ -85,6 +85,9 @@ export interface StartRecordingBody {
 export interface Runner {
     runnerId: string;
     name: string;
+    kind?: 'local' | 'self-hosted';
+    /** Who registered it (Keycloak sub). */
+    createdBy?: string;
     status: 'registered' | 'online' | 'offline';
     lastSeenAt?: string | null;
 }

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import keycloak from '../../keycloak';
 import { useQuery } from '@tanstack/react-query';
 import {
     Alert,
@@ -34,7 +35,7 @@ import {
 import { getEnvironments } from '../../api/releaseApi';
 import { createDataset, getDataset, updateDataset } from '../../api/datasetApi';
 import { AutomationSpec, describeStep } from '../../automation/spec';
-import { RecordingSaveError, applyRecording, recordedRange } from '../../automation/recordingSave';
+import { RecordingSaveError, applyRecording, newProgress, recordedRange } from '../../automation/recordingSave';
 import { getCurrentProjectId } from '../../currentProject';
 
 // RC-01 / RC-04 / RC-05: record from the test case. The user picks their own
@@ -72,6 +73,8 @@ export function RecordPanel({ open, testCaseId, latest, datasetId, onBindDataset
     const [jobId, setJobId] = useState<string | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
+    const [conflict, setConflict] = useState<string | null>(null);
+    const progress = useRef(newProgress());
 
     const runners = useQuery({ queryKey: ['automation', projectId, 'runners'], queryFn: listRunners, enabled: open, staleTime: 15_000 });
     const environments = useQuery({ queryKey: ['automation', projectId, 'environments'], queryFn: getEnvironments, enabled: open, staleTime: 60_000 });
@@ -85,7 +88,17 @@ export function RecordPanel({ open, testCaseId, latest, datasetId, onBindDataset
     });
 
     const online = useMemo(
-        () => (runners.data ?? []).filter((r) => r.status === 'online' && r.lastSeenAt && Date.now() - new Date(r.lastSeenAt).getTime() < RUNNER_FRESH_MS),
+        // Review I3: only your own local agents. Recording opens a browser on that
+        // machine and sends back what is typed there.
+        () =>
+            (runners.data ?? []).filter(
+                (r) =>
+                    r.kind === 'local' &&
+                    r.createdBy === (keycloak.tokenParsed as { sub?: string } | undefined)?.sub &&
+                    r.status === 'online' &&
+                    r.lastSeenAt &&
+                    Date.now() - new Date(r.lastSeenAt).getTime() < RUNNER_FRESH_MS
+            ),
         [runners.data]
     );
     const applications = useMemo(() => Array.from(new Set((elements.data ?? []).map((e) => e.application))).sort(), [elements.data]);
@@ -120,6 +133,20 @@ export function RecordPanel({ open, testCaseId, latest, datasetId, onBindDataset
 
     const current = job.data;
     const recording = current?.status === 'passed' ? current.recording : undefined;
+    // The merge is built from the job's own starting spec (review #5).
+    const baseCount = current?.spec ? (current.spec as AutomationSpec).steps.length : stepCount;
+
+    // Review I2: leaving while a recording is queued or running discards it, so
+    // the runner is not left holding an abandoned recorder.
+    const live = useRef<{ jobId: string | null; finished: boolean }>({ jobId: null, finished: false });
+    live.current = { jobId, finished: finished(current) };
+    useEffect(
+        () => () => {
+            const { jobId: id, finished: done } = live.current;
+            if (id && !done) Promise.resolve().then(() => cancelJob(id)).catch(() => undefined);
+        },
+        []
+    );
 
     const stop = async () => {
         setProblem(null);
@@ -146,21 +173,28 @@ export function RecordPanel({ open, testCaseId, latest, datasetId, onBindDataset
         try {
             const out = await applyRecording({
                 testCaseId,
+                application: current.record.application,
+                progress: progress.current,
                 recording,
                 baseVersion: current.record.baseVersion,
                 datasetId,
-                range: recordedRange(recording.spec.steps.length, current.record.insertAfter, stepCount),
+                range: recordedRange(recording.spec.steps.length, current.record.insertAfter, baseCount),
                 api: { createElement, getDataset, updateDataset, createDataset, bindDataset: onBindDataset, saveVersion }
             });
             onSaved(out.version, out.warnings);
         } catch (err) {
-            setProblem(err instanceof RecordingSaveError ? err.message : errorMessage(err));
+            if (err instanceof RecordingSaveError && err.stage === 'version' && err.status === 409) {
+                const now = /now version (\d+)/.exec(err.message);
+                setConflict(
+                    `Someone saved ${testCaseId} while you recorded${now ? ` (now version ${now[1]})` : ''}. The new elements and data columns are kept; record again from the latest version.`
+                );
+            } else setProblem(err instanceof RecordingSaveError ? err.message : errorMessage(err));
         } finally {
             setBusy(false);
         }
     };
 
-    const range = recording && current?.record ? recordedRange(recording.spec.steps.length, current.record.insertAfter, stepCount) : null;
+    const range = recording && current?.record ? recordedRange(recording.spec.steps.length, current.record.insertAfter, baseCount) : null;
     const secrets = recording && range
         ? Array.from(new Set(recording.spec.steps.slice(range.start, range.end).flatMap((s) => Array.from(JSON.stringify(s).matchAll(SECRET_RE), (x) => x[1]))))
         : [];
@@ -174,11 +208,16 @@ export function RecordPanel({ open, testCaseId, latest, datasetId, onBindDataset
                         {problem}
                     </Alert>
                 ) : null}
+                {conflict ? (
+                    <Alert severity="warning" sx={{ mb: 2 }}>
+                        {conflict}
+                    </Alert>
+                ) : null}
 
                 {!jobId ? (
                     <Stack spacing={2} sx={{ mt: 1 }}>
                         {runners.isSuccess && online.length === 0 ? (
-                            <Alert severity="info">No runner is online. Start the srckube agent on your computer (srckube-agent), then come back.</Alert>
+                            <Alert severity="info">None of your runners is online. Start the srckube agent on your computer (srckube-agent), then come back.</Alert>
                         ) : null}
                         {runners.isError ? <Alert severity="error">{errorMessage(runners.error)}</Alert> : null}
                         <TextField select size="small" label="Record on" value={runnerId} onChange={(e) => setRunnerId(e.target.value)} SelectProps={{ native: true }} inputProps={{ 'aria-label': 'Record on' }} helperText="A browser opens on this computer.">
@@ -361,7 +400,8 @@ export function RecordPanel({ open, testCaseId, latest, datasetId, onBindDataset
                     </>
                 ) : null}
                 {jobId && finished(current) && !recording ? <Button onClick={onClose}>Close</Button> : null}
-                {recording ? (
+                {recording && conflict ? <Button onClick={onClose}>Close</Button> : null}
+                {recording && !conflict ? (
                     <>
                         <Button color="error" onClick={onClose}>
                             Discard

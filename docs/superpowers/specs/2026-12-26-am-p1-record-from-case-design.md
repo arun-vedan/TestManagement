@@ -118,8 +118,9 @@ Cost if wrong: the review step is one extra click, and record jobs share the job
    set it on the environment. Cost if wrong: one extra step per new secret; lint shows it unbound until it is set.
 3. **A recorded data value goes into every existing dataset row**, or a new one-row dataset is created and bound. Cost:
    an author edits the other rows by hand afterwards.
-4. **The user picks the runner**; record jobs never go to the pool. Recording needs a person at that machine. Cost: the
-   user must have their agent running. EX-07's capability tags can refine this later.
+4. **The user records only on their own local agent** (runner kind `local`, registered by them); record jobs never go
+   to a pool or a colleague's machine. Recording opens a browser there and sends back what is typed. Cost: the user must
+   register and run their own agent; a shared demo machine needs each person's own registration.
 5. **Replaying steps 1..N uses the environment's values and the dataset's first row.** Cost if wrong: a test whose
    prefix depends on another row needs editing after recording.
 6. **The recording travels base64-encoded** (`recordingBase64`, JSON inside) on the agent route. xss-clean and
@@ -127,6 +128,29 @@ Cost if wrong: the review step is one extra click, and record jobs share the job
    owner's say. The orchestrator decodes, validates, and stores it. Cost: express's default 100 kB body limit caps a
    recording at roughly 75 kB of JSON, which is several hundred steps.
 
+7. **Personal runners (refines the owner's AM-06 decision; please check).** AM-06 limits runner registration to
+   managers, because a runner claims anyone's jobs and fetches their environment secrets. With I3 (record only on your
+   own local runner), contributors could then never record. Now an author may register their own computer as a
+   **personal** local runner: it takes only its owner's record jobs, never a run job, so it never sees a run's
+   secrets. Pool runners (`self-hosted`) and deleting other people's runners still need `manage_runners`. Cost if
+   wrong: contributors can register machines (visible in the runners list); revert by making `POST /runners`
+   manage_runners again, which only disables Record for contributors.
+
 ## Non-goals
 Recording network calls (RC-06), uploads, tabs, frames and dialogs beyond what the recorder already notes, Selenium/IE
 recording, and recording in a cloud runner.
+
+## Changes after the whole-branch review (2026-12-26)
+- **I1:** an agent older than this slice would run a record job as a test. Record jobs now go only to agents that claim
+  with `kinds: ['run','record']`; this agent does.
+- **I2:** an abandoned recording held its runner forever. The agent ends a recording after 15 minutes with no recorder
+  activity, or 60 minutes in all, keeping what was recorded. The panel discards a queued or running recording when the
+  user leaves it.
+- **I3:** any author could open a browser on any runner. Only the requester's own `local` runners can record (server 400
+  for a pool runner, 403 for someone else's), and the picker lists only those.
+- **I4:** a retried save created duplicate elements, and a version conflict could only be retried into another
+  conflict. A retry now skips what an earlier attempt saved; a version conflict ends the review with what was kept and
+  asks to record again.
+- Minors fixed: the "New" range comes from the job's own spec; the saved spec always names this test case and
+  application (and the server refuses a recording for another); progress is sent during the replay; a dataset with no
+  rows gets one; a record job without settings completes as an error; Discard during a replay ends as cancelled.

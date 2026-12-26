@@ -163,4 +163,54 @@ describe('runRecordJob', () => {
     await runRecordJob(job(2, { secretNames: ['loginPassword'] }), f.deps);
     expect(f.replays[0].context.secrets('loginPassword')).toBe('pw');
   });
+
+  test('a recording nobody touches for the idle time ends with what was recorded, so the runner is freed (review I2)', async () => {
+    const f = fakeDeps({ lines: [] });
+    f.deps.idleMs = 40;
+    await runRecordJob(job(0), f.deps);
+    expect(f.sessions[0].stopped).toBe(true);
+    expect(f.completions[0].status).toBe('passed');
+  });
+
+  test('a recording ends at the hard cap even while lines keep coming (review I2)', async () => {
+    const f = fakeDeps({ lines: [] });
+    f.deps.maxMs = 60;
+    f.deps.idleMs = 10_000;
+    const keepTyping = setInterval(() => f.sessions[0]?.opts.onLine?.('x. Click A'), 5);
+    try {
+      await runRecordJob(job(0), f.deps);
+    } finally {
+      clearInterval(keepTyping);
+    }
+    expect(f.completions[0].status).toBe('passed');
+  });
+
+  test('progress is sent while the replay runs, so Discard reaches a long replay (review #8)', async () => {
+    const f = fakeDeps({}, [{ stop: false, cancel: true }]);
+    let replaySawProgress = false;
+    f.deps.replay = async () => {
+      await tick(40);
+      replaySawProgress = f.progress.length > 0;
+      return { ok: true };
+    };
+    await runRecordJob(job(2), f.deps);
+    expect(replaySawProgress).toBe(true);
+    expect(f.completions[0].status).toBe('cancelled');
+  });
+
+  test('a record job without its record settings completes as an error instead of throwing (review #14)', async () => {
+    const f = fakeDeps();
+    await runRecordJob({ ...job(0), record: undefined }, f.deps);
+    expect(f.completions[0]).toMatchObject({ status: 'error', error: { message: expect.stringMatching(/record settings/) } });
+  });
+
+  test('Discard during a replay that the closing browser breaks still ends as cancelled', async () => {
+    const f = fakeDeps({}, [{ stop: false, cancel: true }]);
+    f.deps.replay = async () => {
+      await tick(40);
+      return { ok: false, message: 'Target page, context or browser has been closed' };
+    };
+    await runRecordJob(job(2), f.deps);
+    expect(f.completions[0]).toEqual({ status: 'cancelled', evidence: [] });
+  });
 });

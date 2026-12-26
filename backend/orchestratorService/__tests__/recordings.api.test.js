@@ -54,8 +54,8 @@ describe('orchestratorService recordings (live)', () => {
     const jobId = started.data.data.jobId;
     expect(started.data.data).toMatchObject({ kind: 'record', targetRunnerId: a.runnerId, record: { application: APP, url: 'http://localhost:4100', insertAfter: 0, baseVersion: 0 } });
 
-    expect((await client.post('/api/v1/agent/jobs/claim', { waitMs: 0 }, as(b))).status).toBe(204);
-    const claimed = await client.post('/api/v1/agent/jobs/claim', { waitMs: 0 }, as(a));
+    expect((await client.post('/api/v1/agent/jobs/claim', { waitMs: 0, kinds: ['run', 'record'] }, as(b))).status).toBe(204);
+    const claimed = await client.post('/api/v1/agent/jobs/claim', { waitMs: 0, kinds: ['run', 'record'] }, as(a));
     expect(claimed.status).toBe(200);
     expect(claimed.data.data).toMatchObject({ jobId, kind: 'record', testCaseId: testCase.TestCaseId, elements: { 'Login.Email': [{ strategy: 'label', value: 'Email' }] } });
 

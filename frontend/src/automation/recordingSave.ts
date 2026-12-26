@@ -39,8 +39,20 @@ export function recordedRange(mergedLength: number, insertAfter: number, origina
 
 const withoutNumber = (name: string) => name.replace(/\d+$/, '');
 
+/** What an earlier, failed save already did, so a retry does not do it twice (review I4). */
+export interface SaveProgress {
+    /** "Page.Name" as recorded → "Page.Name" as created. */
+    elements: Record<string, string>;
+    datasetDone: boolean;
+}
+
+export const newProgress = (): SaveProgress => ({ elements: {}, datasetDone: false });
+
 export async function applyRecording(o: {
     testCaseId: string;
+    /** The job's application: the saved spec always names it, and this test case (review #6). */
+    application?: string;
+    progress?: SaveProgress;
     recording: Recording;
     baseVersion: number;
     datasetId: string | null | undefined;
@@ -48,14 +60,18 @@ export async function applyRecording(o: {
     api: RecordingApi;
 }): Promise<{ version: number; saved: TestVersion; warnings: string[]; renamed: Record<string, string>; dataset: 'created' | 'extended' | 'none' }> {
     const { recording, api } = o;
-    const application = recording.spec.application;
+    const progress = o.progress ?? newProgress();
+    const application = o.application ?? recording.spec.application;
     const steps: Step[] = recording.spec.steps.map((s) => JSON.parse(JSON.stringify(s)) as Step);
     const renamed: Record<string, string> = {};
     const claimed = new Set(recording.newElements.map((e) => `${e.page}.${e.name}`));
 
     for (const element of recording.newElements) {
+        const recordedName = `${element.page}.${element.name}`;
         let name = element.name;
-        for (let n = 2; ; n += 1) {
+        const already = progress.elements[recordedName];
+        if (already) name = already.slice(element.page.length + 1);
+        else for (let n = 2; ; n += 1) {
             try {
                 await api.createElement({ application, page: element.page, name, locators: element.locators });
                 break;
@@ -68,6 +84,7 @@ export async function applyRecording(o: {
                 claimed.add(`${element.page}.${name}`);
             }
         }
+        progress.elements[recordedName] = `${element.page}.${name}`;
         if (name !== element.name) {
             const from = `${element.page}.${element.name}`;
             const to = `${element.page}.${name}`;
@@ -81,7 +98,7 @@ export async function applyRecording(o: {
     let dataset: 'created' | 'extended' | 'none' = 'none';
     const samples = new Map<string, string>();
     for (const s of recording.samples) samples.set(s.column, s.value);
-    if (samples.size > 0) {
+    if (samples.size > 0 && !progress.datasetDone) {
         try {
             if (o.datasetId) {
                 const current = await api.getDataset(o.datasetId);
@@ -91,7 +108,8 @@ export async function applyRecording(o: {
                         title: current.title,
                         ...(current.description !== undefined ? { description: current.description } : {}),
                         columns: [...current.columns, ...missing],
-                        rows: current.rows.map((row) => [...row, ...missing.map((c) => samples.get(c) ?? '')])
+                        // A dataset with no rows gets one, so the recorded values are kept (review #9).
+                        rows: (current.rows.length > 0 ? current.rows : [current.columns.map(() => '')]).map((row) => [...row, ...missing.map((c) => samples.get(c) ?? '')])
                     });
                     dataset = 'extended';
                 }
@@ -101,13 +119,14 @@ export async function applyRecording(o: {
                 await api.bindDataset(created._id);
                 dataset = 'created';
             }
+            progress.datasetDone = true;
         } catch (err) {
             throw new RecordingSaveError('dataset', errorStatus(err), errorMessage(err));
         }
     }
 
     try {
-        const { data, warnings } = await api.saveVersion(o.testCaseId, { ...recording.spec, steps }, o.baseVersion);
+        const { data, warnings } = await api.saveVersion(o.testCaseId, { ...recording.spec, testCase: o.testCaseId, application, steps }, o.baseVersion);
         return { version: data.version, saved: data, warnings, renamed, dataset };
     } catch (err) {
         throw new RecordingSaveError('version', errorStatus(err), errorMessage(err));

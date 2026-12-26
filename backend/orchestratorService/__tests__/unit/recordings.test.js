@@ -46,14 +46,14 @@ function fakeClients({ versions = { 'TC-1': { 2: loginSpec() } }, summaries = { 
   };
 }
 
-async function buildApp({ projectId = 7, role = 'contributor', clients = fakeClients(), runnerSeen = NOW, runnerStatus = 'online' } = {}) {
+async function buildApp({ projectId = 7, role = 'contributor', clients = fakeClients(), runnerSeen = NOW, runnerStatus = 'online', runnerKind = 'local', runnerOwner = 'user-sub' } = {}) {
   const auth = stubAuth({ projectId, role });
   const jobs = memoryStore(Job);
   const runners = memoryStore(Runner);
   const settings = memoryStore(EnvironmentSettings);
   const audits = [];
   let seq = 0;
-  await runners.create({ id: 1, runnerId: 'RNR-1', projectId: 7, name: "Asha's laptop", kind: 'local', capabilities: [], tokenHash: 'h1', tokenPrefix: 'srk_rnr_aaaa', status: runnerStatus, lastSeenAt: runnerSeen });
+  await runners.create({ id: 1, runnerId: 'RNR-1', projectId: 7, name: "Asha's laptop", kind: runnerKind, capabilities: [], tokenHash: 'h1', tokenPrefix: 'srk_rnr_aaaa', status: runnerStatus, lastSeenAt: runnerSeen, createdBy: runnerOwner });
   await runners.create({ id: 2, runnerId: 'RNR-2', projectId: 8, name: 'Other project', kind: 'local', capabilities: [], tokenHash: 'h2', tokenPrefix: 'srk_rnr_bbbb', status: 'online', lastSeenAt: NOW });
   const app = express();
   app.use(express.json());
@@ -157,6 +157,17 @@ describe('POST /recordings', () => {
     const resp = await start(quiet.app, BODY);
     expect(resp.status).toBe(409);
     expect(resp.body.error).toMatch(/Asha's laptop is not online/);
+  });
+
+  test('only your own local runner can record: not a colleague\u2019s laptop, not a self-hosted runner (review I3)', async () => {
+    const colleague = await buildApp({ runnerOwner: 'someone-else' });
+    const r1 = await start(colleague.app, BODY);
+    expect(r1.status).toBe(403);
+    expect(r1.body.error).toMatch(/your own/);
+    const pool = await buildApp({ runnerKind: 'self-hosted' });
+    const r2 = await start(pool.app, BODY);
+    expect(r2.status).toBe(400);
+    expect(r2.body.error).toMatch(/local/);
   });
 
   test('objectRepo unreachable is 502 and queues nothing', async () => {

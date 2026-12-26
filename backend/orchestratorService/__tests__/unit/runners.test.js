@@ -159,12 +159,27 @@ describe('POST /api/v1/runners — register a runner', () => {
     expect((await register(app)).status).toBe(403);
   });
 
-  test('registering and deleting runners need manage_runners: managers can, contributors cannot (AM-06)', async () => {
+  test('pool runners need manage_runners: managers can register one, contributors cannot (AM-06)', async () => {
     const contributor = buildApp({ role: 'contributor' });
     expect((await register(contributor.app)).status).toBe(403);
-    expect((await request(contributor.app).delete('/api/v1/runners/RNR-1')).status).toBe(403);
     const manager = buildApp({ role: 'manager' });
-    expect((await register(manager.app)).status).toBe(201);
+    const made = await register(manager.app);
+    expect(made.status).toBe(201);
+    expect(made.body.data.personal).toBe(false);
+  });
+
+  test('an author may register a personal local runner for recording, and delete only their own (RC-01)', async () => {
+    const contributor = buildApp({ role: 'contributor' });
+    const mine = await register(contributor.app, { name: "Asha's laptop", kind: 'local', capabilities: [] });
+    expect(mine.status).toBe(201);
+    expect(mine.body.data).toMatchObject({ kind: 'local', personal: true, createdBy: 'user-sub' });
+    await contributor.store.create({ id: 90, runnerId: 'RNR-90', projectId: 7, name: 'pool', kind: 'self-hosted', capabilities: [], tokenHash: 'x', tokenPrefix: 'srk_rnr_x', createdBy: 'boss' });
+    await contributor.store.create({ id: 91, runnerId: 'RNR-91', projectId: 7, name: "Ben's", kind: 'local', personal: true, capabilities: [], tokenHash: 'y', tokenPrefix: 'srk_rnr_y', createdBy: 'ben' });
+    expect((await request(contributor.app).delete('/api/v1/runners/RNR-90')).status).toBe(403);
+    expect((await request(contributor.app).delete('/api/v1/runners/RNR-91')).status).toBe(403);
+    expect((await request(contributor.app).delete(`/api/v1/runners/${mine.body.data.runnerId}`)).status).toBe(200);
+    const viewer = buildApp({ role: 'viewer' });
+    expect((await register(viewer.app, { name: 'v', kind: 'local', capabilities: [] })).status).toBe(403);
   });
 });
 
@@ -217,9 +232,11 @@ describe('GET and DELETE /api/v1/runners', () => {
   test('every route mounts protect → scope → authorize', async () => {
     const cases = [
       ['get', '/api/v1/runners', 'read'],
-      ['post', '/api/v1/runners', 'manage_runners'],
+      // RC-01: the route lets authors in; the controller keeps pool runners and
+      // other people's runners to manage_runners (tested above).
+      ['post', '/api/v1/runners', 'author_automation'],
       ['get', '/api/v1/runners/RNR-1', 'read'],
-      ['delete', '/api/v1/runners/RNR-1', 'manage_runners']
+      ['delete', '/api/v1/runners/RNR-1', 'author_automation']
     ];
     for (const [method, url, action] of cases) {
       const { app, order } = buildApp();

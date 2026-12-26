@@ -78,7 +78,8 @@ export class OrchestratorClient {
 
   /** The next job this runner can run, or null when none arrived within waitMs. */
   async claim(waitMs: number, signal?: AbortSignal): Promise<ClaimedJob | null> {
-    const resp = await this.post<ClaimedJob>('/api/v1/agent/jobs/claim', { waitMs }, { signal, timeout: waitMs + 15_000 });
+    // RC-01 / review I1: this agent can record, so it may be handed record jobs.
+    const resp = await this.post<ClaimedJob>('/api/v1/agent/jobs/claim', { waitMs, kinds: ['run', 'record'] }, { signal, timeout: waitMs + 15_000 });
     return resp.status === 204 || !resp.data ? null : resp.data;
   }
 

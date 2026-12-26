@@ -9,7 +9,7 @@ jest.setTimeout(60000);
 
 describe('orchestratorService permissions (AM-06, live)', () => {
   let fx;
-  const runner = (role) => ({ name: `am06-${role}-${Date.now()}`, kind: 'local', capabilities: ['engine:playwright', 'browser:chromium'] });
+  const runner = (role) => ({ name: `am06-${role}-${Date.now()}`, kind: 'self-hosted', capabilities: ['engine:playwright', 'browser:chromium'] });
 
   beforeAll(async () => {
     fx = await createRbacProject('orch', '/api/v1/runners');
@@ -32,6 +32,19 @@ describe('orchestratorService permissions (AM-06, live)', () => {
     const resp = await fx.as[role].post('/api/v1/runners', runner(role));
     expect(resp.status).toBe(status);
     if (status === 403) expect(resp.data).not.toHaveProperty('registrationToken');
+  });
+
+  // RC-01: an author may register their own computer as a personal runner.
+  it.each([
+    ['contributor', 201],
+    ['viewer', 403]
+  ])('%s registering a personal local runner gets %i', async (role, status) => {
+    const resp = await fx.as[role].post('/api/v1/runners', { name: `rbac-local-${role}-${Date.now()}`, kind: 'local', capabilities: [] });
+    expect(resp.status).toBe(status);
+    if (status === 201) {
+      expect(resp.data.data.personal).toBe(true);
+      expect((await fx.as[role].delete(`/api/v1/runners/${resp.data.data.runnerId}`)).status).toBe(200);
+    }
   });
 
   it.each([

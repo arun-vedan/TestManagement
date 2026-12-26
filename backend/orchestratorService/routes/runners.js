@@ -15,12 +15,12 @@ function createRunnersRouter({ protect, scope, authorizeFn, Runner, nextSequence
   router
     .route('/')
     .get(protect(), scope(), authorizeFn('read'), c.list)
-    .post(protect(), scope(), authorizeFn('manage_runners'), c.register);
+    .post(protect(), scope(), authorizeFn('author_automation'), c.register);
 
   router
     .route('/:runnerId')
     .get(protect(), scope(), authorizeFn('read'), c.getOne)
-    .delete(protect(), scope(), authorizeFn('manage_runners'), c.remove);
+    .delete(protect(), scope(), authorizeFn('author_automation'), c.remove);
 
   return router;
 }

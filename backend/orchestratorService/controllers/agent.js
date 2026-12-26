@@ -60,12 +60,17 @@ function createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs = 250
   // whose required capabilities the runner lacks. Matching in the query, not
   // after it, means jobs no runner here can take never hide the ones it can.
   // Of two runners racing for one job, the database lets exactly one win.
-  function tryClaim(runner) {
+  function tryClaim(runner, canRecord) {
     const at = now();
     return Job.findOneAndUpdate(
       {
         projectId: runner.projectId,
         status: 'queued',
+        // Review I1: an agent older than recording would run a record job as a
+        // test, so record jobs go only to agents that say they can record.
+        ...(canRecord ? {} : { kind: { $ne: 'record' } }),
+        // RC-01 / AM-06: a personal runner takes only its own record jobs.
+        ...(runner.personal ? { kind: 'record' } : {}),
         // RC-01: a record job goes only to the runner the user picked.
         targetRunnerId: { $in: [null, runner.runnerId] },
         requiredCapabilities: { $not: { $elemMatch: { $nin: [...runner.capabilities] } } }
@@ -90,6 +95,8 @@ function createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs = 250
   // response's close event is what reports a client that went away.)
   const claim = asyncHandler(async (req, res) => {
     const requested = Number((req.body || {}).waitMs);
+    const kinds = (req.body || {}).kinds;
+    const canRecord = Array.isArray(kinds) && kinds.includes('record');
     const waitMs = Number.isFinite(requested) ? Math.min(Math.max(requested, 0), maxWaitMs) : 0;
     const deadline = Date.now() + waitMs;
     let gone = false;
@@ -99,7 +106,7 @@ function createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs = 250
     await expireStale(Job, { projectId: req.runner.projectId }, now());
     for (;;) {
       if (gone) return undefined;
-      const job = await tryClaim(req.runner);
+      const job = await tryClaim(req.runner, canRecord);
       if (job && (gone || req.socket.destroyed)) {
         await release(job, req.runner);
         return undefined;
@@ -160,6 +167,11 @@ function createAgentControllers({ Job, EnvironmentSettings, crypto, pollMs = 250
     if (isRecord && status === 'passed') {
       const decoded = decodeRecording(body.recordingBase64);
       if (decoded.error) return next(new ErrorResponse(decoded.error, 400));
+      // Review #6: the recording belongs to this job's test case and application.
+      const { spec } = decoded.recording;
+      if (spec.testCase !== current.testCaseId || spec.application !== (current.record && current.record.application)) {
+        return next(new ErrorResponse(`The recording must be for ${current.testCaseId} in ${current.record && current.record.application}`, 400));
+      }
       recording = decoded.recording;
     }
     const at = now();

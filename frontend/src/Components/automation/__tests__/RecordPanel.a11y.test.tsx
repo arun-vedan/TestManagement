@@ -6,13 +6,14 @@ import * as api from '../../../api/automationApi';
 import { getEnvironments } from '../../../api/releaseApi';
 
 jest.mock('../../../api/automationApi', () => ({ ...jest.requireActual('../../../api/automationApi'), listRunners: jest.fn(), startRecording: jest.fn(), getRecording: jest.fn() }));
+jest.mock('../../../keycloak', () => ({ __esModule: true, default: { tokenParsed: { sub: 'me' } } }));
 jest.mock('../../../api/releaseApi', () => ({ getEnvironments: jest.fn() }));
 jest.mock('../../../api/datasetApi', () => ({ getDataset: jest.fn(), updateDataset: jest.fn(), createDataset: jest.fn() }));
 
 const spec = { spec: 'srckube/v1' as const, testCase: 'TC-12', application: 'shop', steps: [{ open: { url: 'https://shop.test' } }] };
 
 it('the Record panel has no axe violations in setup and in review', async () => {
-    (api.listRunners as jest.Mock).mockResolvedValue([{ runnerId: 'RNR-1', name: 'Laptop', status: 'online', lastSeenAt: new Date().toISOString() }]);
+    (api.listRunners as jest.Mock).mockResolvedValue([{ runnerId: 'RNR-1', name: 'Laptop', kind: 'local', createdBy: 'me', status: 'online', lastSeenAt: new Date().toISOString() }]);
     (getEnvironments as jest.Mock).mockResolvedValue([{ _id: 'a'.repeat(24), id: 1, name: 'Staging', projectId: 1, url: 'https://staging.test' }]);
     (api.startRecording as jest.Mock).mockResolvedValue({ jobId: 'JOB-1', status: 'queued', steps: [] });
     (api.getRecording as jest.Mock).mockResolvedValue({

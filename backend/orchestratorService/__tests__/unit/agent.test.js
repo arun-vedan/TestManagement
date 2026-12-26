@@ -68,7 +68,7 @@ function buildApp({ now, onFinished } = {}) {
 }
 
 const as = (token) => ({ 'X-Runner-Token': token });
-const claim = (app, token, waitMs = 0) => request(app).post('/api/v1/agent/jobs/claim').set(as(token)).send({ waitMs });
+const claim = (app, token, waitMs = 0, kinds = ['run', 'record']) => request(app).post('/api/v1/agent/jobs/claim').set(as(token)).send({ waitMs, kinds });
 const step = (index, extra = {}) => ({ index, keyword: 'open', summary: 'Open http://x', status: 'passed', durationMs: 12, ...extra });
 
 let consoleLog;
@@ -600,5 +600,40 @@ describe('record jobs', () => {
     const stored = jobs.docs.find((d) => d.jobId === job.jobId);
     expect(stored.status).toBe('error');
     expect(stored.resultState).toBeUndefined();
+  });
+
+  test('an agent that does not say it can record never gets a record job (review I1)', async () => {
+    const { app, runners, jobs } = buildApp();
+    const { runner, token } = await addRunner(runners);
+    await addJob(jobs, recordFields(runner.runnerId));
+    const old = await request(app).post('/api/v1/agent/jobs/claim').set(as(token)).send({ waitMs: 0 });
+    expect(old.status).toBe(204);
+    expect((await claim(app, token, 0, ['run'])).status).toBe(204);
+    expect((await claim(app, token)).body.data.kind).toBe('record');
+  });
+
+  test('a recording for another test case or application than its job is refused (review #6)', async () => {
+    const { app, runners, jobs } = buildApp();
+    const { runner, token } = await addRunner(runners);
+    const job = await addJob(jobs, recordFields(runner.runnerId));
+    await claim(app, token);
+    const wrongCase = { ...recording(), spec: { ...recording().spec, testCase: 'TC-99' } };
+    const r1 = await request(app).post(`/api/v1/agent/jobs/${job.jobId}/complete`).set(as(token)).send({ status: 'passed', recordingBase64: encode(wrongCase) });
+    expect(r1.status).toBe(400);
+    expect(r1.body.error).toMatch(/TC-1/);
+    const wrongApp = { ...recording(), spec: { ...recording().spec, application: 'other' } };
+    const r2 = await request(app).post(`/api/v1/agent/jobs/${job.jobId}/complete`).set(as(token)).send({ status: 'passed', recordingBase64: encode(wrongApp) });
+    expect(r2.status).toBe(400);
+  });
+
+  test('a personal runner takes only its own record jobs: never a run job, so never a run\u2019s secrets (RC-01, AM-06)', async () => {
+    const { app, runners, jobs } = buildApp();
+    const { runner, token } = await addRunner(runners);
+    runners.docs.find((d) => d.runnerId === runner.runnerId).personal = true;
+    await addJob(jobs, { queuedAt: new Date(Date.now() - 5000) });
+    await addJob(jobs, recordFields(runner.runnerId));
+    const first = await claim(app, token);
+    expect(first.body.data.kind).toBe('record');
+    expect((await claim(app, token)).status).toBe(204);
   });
 });

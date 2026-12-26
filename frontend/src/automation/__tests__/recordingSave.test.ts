@@ -1,6 +1,6 @@
 // RC-01/RC-04: saving a reviewed recording with the user's own token:
 // elements first, then the dataset columns, then the version.
-import { applyRecording, RecordingApi, recordedRange } from '../recordingSave';
+import { applyRecording, newProgress, RecordingApi, recordedRange } from '../recordingSave';
 
 const recording = (over: Record<string, unknown> = {}) => ({
     spec: {
@@ -126,5 +126,22 @@ describe('applyRecording', () => {
         });
         await expect(applyRecording({ testCaseId: 'TC-12', recording: recording(), baseVersion: 3, datasetId: 'ds-1', range: { start: 0, end: 4 }, api })).rejects.toMatchObject({ stage: 'elements', message: 'forbidden' });
         expect(calls.some((c) => c[0] === 'saveVersion')).toBe(false);
+    });
+
+    it('with progress from a failed attempt, skips elements and data already saved and keeps their names (review I4)', async () => {
+        const { api, calls } = fakeApi();
+        const progress = newProgress();
+        progress.elements['Login.SignIn'] = 'Login.SignIn2';
+        progress.datasetDone = true;
+        const out = await applyRecording({ testCaseId: 'TC-12', recording: recording(), baseVersion: 2, datasetId: 'ds-1', range: { start: 0, end: 4 }, api, progress });
+        expect(calls.map((c) => c[0])).toEqual(['saveVersion']);
+        expect((calls[0][2] as any).steps[2]).toEqual({ click: { element: 'Login.SignIn2' } });
+        expect(out.renamed).toEqual({ 'Login.SignIn': 'Login.SignIn2' });
+    });
+
+    it('a bound dataset with no rows gets one, so the recorded value is kept (review #9)', async () => {
+        const { api, calls } = fakeApi({ getDataset: async (id) => ({ _id: id, title: 'Empty', columns: ['user'], rows: [] }) as any });
+        await applyRecording({ testCaseId: 'TC-12', recording: recording(), baseVersion: 0, datasetId: 'ds-1', range: { start: 0, end: 4 }, api });
+        expect(calls.find((c) => c[0] === 'updateDataset')![2]).toMatchObject({ columns: ['user', 'email'], rows: [['', 'ann@example.com']] });
     });
 });

@@ -10,7 +10,7 @@ Design: `docs/superpowers/specs/2026-12-26-am-p1-record-from-case-design.md`. TD
 6. engine: `PlaywrightEngine.attach(page)` + test.
 7. agent: client (claim kind, recordingProgress, complete with recordingBase64); session options (mute, skip initial open, page access); `runRecordJob` with merge + replay + progress; tests.
 8. frontend: api methods; `recording/merge` helpers (apply plan: rename on 409, dataset extend/create); RecordPanel (setup, live, review, save); AutomationTab Record button. Tests + axe.
-9. e2e: `e2e:record -- --from-ui` mode.
+9. e2e: a new `e2e:record-case` script (e2e/record-from-case.ts).
 10. Verify (unit, live, e2e, browser), review, fix, restore, push, PR body, ledger, memory, doc.
 
 ## Builder check (done by me)

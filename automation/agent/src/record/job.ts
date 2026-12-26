@@ -36,7 +36,14 @@ export interface RecordJobDeps {
   outputDir?: string;
   /** How often new lines go to srckube, and the job is kept alive. */
   flushMs?: number;
+  /** Review I2: no recorder activity for this long ends the recording (default 15 min). */
+  idleMs?: number;
+  /** Review I2: a recording never runs longer than this (default 60 min). */
+  maxMs?: number;
 }
+
+const IDLE_MS = 15 * 60 * 1000;
+const MAX_MS = 60 * 60 * 1000;
 
 class ReplayFailed extends Error {}
 
@@ -54,7 +61,13 @@ export async function replayInPage(page: Page, spec: unknown, context: Context, 
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64');
 
 export async function runRecordJob(job: ClaimedJob, deps: RecordJobDeps): Promise<void> {
-  const record = job.record!;
+  if (!job.record) {
+    await deps.client
+      .complete(job.jobId, { status: 'error', error: { kind: 'error', message: 'The server sent a record job without its record settings' }, evidence: [] })
+      .catch((err) => deps.log(`${job.jobId} could not be completed: ${(err as Error).message}`));
+    return;
+  }
+  const record = job.record;
   const spec = job.spec as { spec: string; testCase: string; application: string; steps: Step[] };
   const prefix = spec.steps.slice(0, record.insertAfter);
   const suffix = spec.steps.slice(record.insertAfter);
@@ -73,6 +86,7 @@ export async function runRecordJob(job: ClaimedJob, deps: RecordJobDeps): Promis
   const context: Context = { env: job.env, data: job.data, vars: {}, secrets: layeredSecrets(fetched, deps.secrets) };
 
   const pending: string[] = [];
+  let lastActivity = Date.now();
   const session = deps.createSession({
     testCaseId: job.testCaseId ?? spec.testCase,
     application: record.application,
@@ -80,7 +94,10 @@ export async function runRecordJob(job: ClaimedJob, deps: RecordJobDeps): Promis
     existing,
     headless: false,
     log: (line) => deps.log(`${job.jobId} ${line}`),
-    onLine: (line) => pending.push(line),
+    onLine: (line) => {
+      pending.push(line);
+      lastActivity = Date.now();
+    },
     ...(prefix.length > 0
       ? {
           replay: async (page: Page) => {
@@ -90,16 +107,6 @@ export async function runRecordJob(job: ClaimedJob, deps: RecordJobDeps): Promis
         }
       : {})
   });
-
-  deps.log(`${job.jobId} recording ${job.testCaseId} on ${record.url}${prefix.length ? ` after step ${prefix.length}` : ''}`);
-  try {
-    await session.start();
-  } catch (err) {
-    await session.stop();
-    const message = err instanceof ReplayFailed ? err.message : `The recorder could not start: ${(err as Error).message.split('\n')[0]}`;
-    await complete({ status: 'error', error: { kind: 'error', message }, evidence: [] });
-    return;
-  }
 
   let cancelled = false;
   let flushing = Promise.resolve();
@@ -117,7 +124,38 @@ export async function runRecordJob(job: ClaimedJob, deps: RecordJobDeps): Promis
     });
     return flushing;
   };
-  const timer = setInterval(() => void flush(), deps.flushMs ?? 1000);
+  // Started before the replay (review #8), so Stop and Discard reach a long one.
+  const startedAt = Date.now();
+  const idleMs = deps.idleMs ?? IDLE_MS;
+  const maxMs = deps.maxMs ?? MAX_MS;
+  const timer = setInterval(() => {
+    void flush();
+    // Review I2: an abandoned recording must not hold this runner forever.
+    const now = Date.now();
+    if (now - lastActivity > idleMs || now - startedAt > maxMs) {
+      deps.log(`${job.jobId} ${now - startedAt > maxMs ? 'reached the longest a recording may run' : 'had no activity for a while'}: ending it with what was recorded`);
+      void session.stop();
+    }
+  }, Math.min(deps.flushMs ?? 1000, idleMs, maxMs));
+
+  deps.log(`${job.jobId} recording ${job.testCaseId} on ${record.url}${prefix.length ? ` after step ${prefix.length}` : ''}`);
+  try {
+    await session.start();
+  } catch (err) {
+    clearInterval(timer);
+    await session.stop();
+    await flushing;
+    // Discard during the replay closes the browser under it: that is a cancel, not a failure.
+    if (cancelled) {
+      await complete({ status: 'cancelled', evidence: [] });
+      return;
+    }
+    const message = err instanceof ReplayFailed ? err.message : `The recorder could not start: ${(err as Error).message.split('\n')[0]}`;
+    await complete({ status: 'error', error: { kind: 'error', message }, evidence: [] });
+    return;
+  }
+  lastActivity = Date.now();
+
   try {
     await session.done;
   } finally {

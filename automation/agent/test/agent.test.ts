@@ -235,4 +235,11 @@ describe('record jobs (RC-01)', () => {
     expect(recorded).toEqual([]);
     expect(orch.completed['JOB-10'].status).toBe('passed');
   });
+
+  test('the agent tells the server it can record (review I1)', async () => {
+    orch.jobs.push(job('JOB-11'));
+    await runAgent(options());
+    const claimCall = orch.calls.find((c) => c.path === '/api/v1/agent/jobs/claim');
+    expect(claimCall!.body.kinds).toEqual(['run', 'record']);
+  });
 });

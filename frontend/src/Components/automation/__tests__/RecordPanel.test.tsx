@@ -18,6 +18,7 @@ jest.mock('../../../api/automationApi', () => ({
     saveVersion: jest.fn()
 }));
 jest.mock('../../../api/releaseApi', () => ({ getEnvironments: jest.fn() }));
+jest.mock('../../../keycloak', () => ({ __esModule: true, default: { tokenParsed: { sub: 'me' } } }));
 jest.mock('../../../api/datasetApi', () => ({ getDataset: jest.fn(), updateDataset: jest.fn(), createDataset: jest.fn() }));
 
 const m = api as jest.Mocked<typeof api>;
@@ -37,16 +38,16 @@ function renderPanel(props: Partial<RecordPanelProps> = {}) {
     const onSaved = jest.fn();
     const onClose = jest.fn();
     const onBindDataset = jest.fn().mockResolvedValue(undefined);
-    render(
+    const view = render(
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
             <RecordPanel open testCaseId="TC-12" latest={LATEST} datasetId="ds-1" onBindDataset={onBindDataset} onSaved={onSaved} onClose={onClose} pollMs={20} {...props} />
         </QueryClientProvider>
     );
-    return { onSaved, onClose, onBindDataset };
+    return { onSaved, onClose, onBindDataset, unmount: view.unmount };
 }
 
 const recordingJob = (over: Partial<api.RecordingJob> = {}): api.RecordingJob =>
-    ({ jobId: 'JOB-5', kind: 'record', status: 'running', steps: [], recordedLines: [], record: { application: 'shop', url: 'https://staging.test', insertAfter: 2, baseVersion: 3 }, ...over }) as api.RecordingJob;
+    ({ jobId: 'JOB-5', kind: 'record', status: 'running', steps: [], spec: LATEST.spec, recordedLines: [], record: { application: 'shop', url: 'https://staging.test', insertAfter: 2, baseVersion: 3 }, ...over }) as api.RecordingJob;
 
 const RECORDED = {
     spec: {
@@ -62,9 +63,11 @@ const RECORDED = {
 beforeEach(() => {
     jest.clearAllMocks();
     m.listRunners.mockResolvedValue([
-        { runnerId: 'RNR-1', name: "Asha's laptop", status: 'online', lastSeenAt: now() },
-        { runnerId: 'RNR-2', name: 'Old box', status: 'offline', lastSeenAt: null }
-    ]);
+        { runnerId: 'RNR-1', name: "Asha's laptop", kind: 'local', createdBy: 'me', status: 'online', lastSeenAt: now() },
+        { runnerId: 'RNR-2', name: 'Old box', kind: 'local', createdBy: 'me', status: 'offline', lastSeenAt: null },
+        { runnerId: 'RNR-3', name: "Ben's laptop", kind: 'local', createdBy: 'ben', status: 'online', lastSeenAt: now() },
+        { runnerId: 'RNR-4', name: 'CI pool', kind: 'self-hosted', createdBy: 'me', status: 'online', lastSeenAt: now() }
+    ] as any);
     m.listElements.mockResolvedValue([]);
     (getEnvironments as jest.Mock).mockResolvedValue([STAGING]);
     (getDataset as jest.Mock).mockResolvedValue({ _id: 'ds-1', title: 'Logins', columns: ['email'], rows: [['ann@example.com'], ['bob@example.com']] });
@@ -85,6 +88,9 @@ describe('RecordPanel setup', () => {
         renderPanel();
         await screen.findByRole('option', { name: "Asha's laptop" });
         expect(screen.queryByRole('option', { name: 'Old box' })).not.toBeInTheDocument();
+        // Review I3: only your own local agents; never a colleague's laptop or a pool runner.
+        expect(screen.queryByRole('option', { name: "Ben's laptop" })).not.toBeInTheDocument();
+        expect(screen.queryByRole('option', { name: 'CI pool' })).not.toBeInTheDocument();
         expect(screen.getByText('shop')).toBeInTheDocument();
         await startOnStaging('2');
         await waitFor(() => expect(m.startRecording).toHaveBeenCalled());
@@ -114,9 +120,9 @@ describe('RecordPanel setup', () => {
     });
 
     it('says how to get a runner when none is online', async () => {
-        m.listRunners.mockResolvedValue([{ runnerId: 'RNR-2', name: 'Old box', status: 'offline', lastSeenAt: null }]);
+        m.listRunners.mockResolvedValue([{ runnerId: 'RNR-2', name: 'Old box', kind: 'local', createdBy: 'me', status: 'offline', lastSeenAt: null }] as any);
         renderPanel();
-        expect(await screen.findByText(/No runner is online/)).toBeInTheDocument();
+        expect(await screen.findByText(/None of your runners is online/)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Start recording' })).toBeDisabled();
     });
 
@@ -207,16 +213,6 @@ describe('RecordPanel review and save', () => {
         expect(createDataset).toHaveBeenCalledWith({ title: 'TC-12 data', columns: ['promo'], rows: [['XMAS']] });
     });
 
-    it('a version conflict keeps the review open and says so', async () => {
-        m.saveVersion.mockRejectedValue({ response: { status: 409, data: { error: 'TC-12 was changed by someone else (now version 4); reload it' } } });
-        const { onSaved } = renderPanel();
-        await startOnStaging('2');
-        fireEvent.click(await screen.findByRole('button', { name: 'Save as version 4' }));
-        expect(await screen.findByText(/changed by someone else/)).toBeInTheDocument();
-        expect(screen.getByRole('region', { name: 'Review the recording' })).toBeInTheDocument();
-        expect(onSaved).not.toHaveBeenCalled();
-    });
-
     it('stops polling once the recording has finished', async () => {
         renderPanel();
         await startOnStaging('2');
@@ -226,5 +222,62 @@ describe('RecordPanel review and save', () => {
             await new Promise((r) => setTimeout(r, 120));
         });
         expect(m.getRecording.mock.calls.length).toBe(calls);
+    });
+
+    it('a retry after a failed save does not create the elements again (review I4)', async () => {
+        m.saveVersion.mockRejectedValueOnce({ response: { status: 502, data: { error: 'Could not reach testRepoService' } } }).mockResolvedValueOnce({ data: { version: 4 } as any, warnings: [] });
+        const { onSaved } = renderPanel();
+        await startOnStaging('2');
+        fireEvent.click(await screen.findByRole('button', { name: 'Save as version 4' }));
+        expect(await screen.findByText('Could not reach testRepoService')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Save as version 4' }));
+        await waitFor(() => expect(onSaved).toHaveBeenCalledWith(4, []));
+        expect(m.createElement).toHaveBeenCalledTimes(1);
+        expect(updateDataset).toHaveBeenCalledTimes(1);
+    });
+
+    it('a version conflict ends with what was kept and no Save to retry (review I4)', async () => {
+        m.saveVersion.mockRejectedValue({ response: { status: 409, data: { error: 'TC-12 was changed by someone else (now version 4); reload it' } } });
+        renderPanel();
+        await startOnStaging('2');
+        fireEvent.click(await screen.findByRole('button', { name: 'Save as version 4' }));
+        expect(await screen.findByText(/Someone saved TC-12 while you recorded/)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Save as version 4' })).not.toBeInTheDocument();
+    });
+
+    it('saves the recording for this test case and application whatever the agent wrote in it (review #6)', async () => {
+        m.getRecording.mockResolvedValue(recordingJob({ status: 'passed', recording: { ...RECORDED, spec: { ...RECORDED.spec, testCase: 'TC-99', application: 'other' } } as any }));
+        renderPanel();
+        await startOnStaging('2');
+        fireEvent.click(await screen.findByRole('button', { name: 'Save as version 4' }));
+        await waitFor(() => expect(m.saveVersion).toHaveBeenCalled());
+        expect(m.saveVersion.mock.calls[0][1]).toMatchObject({ testCase: 'TC-12', application: 'shop' });
+    });
+
+    it('marks the new steps from the job\u2019s own starting spec, not the version on screen (review #5)', async () => {
+        renderPanel({ latest: { version: 3, spec: { ...LATEST.spec, steps: LATEST.spec.steps.slice(0, 1) } } });
+        await startOnStaging('1');
+        const review = await screen.findByRole('region', { name: 'Review the recording' });
+        expect(within(review).getAllByText('New')).toHaveLength(2);
+    });
+});
+
+describe('RecordPanel leaving (review I2)', () => {
+    it('leaving while recording discards it, so the runner is not left waiting', async () => {
+        m.cancelJob.mockResolvedValue({} as any);
+        const { unmount } = renderPanel();
+        await startOnStaging();
+        await screen.findByText(/Recording on/);
+        unmount();
+        await waitFor(() => expect(m.cancelJob).toHaveBeenCalledWith('JOB-5'));
+    });
+
+    it('leaving after it finished discards nothing', async () => {
+        m.getRecording.mockResolvedValue(recordingJob({ status: 'passed', recording: RECORDED as any }));
+        const { unmount } = renderPanel();
+        await startOnStaging('2');
+        await screen.findByRole('button', { name: 'Save as version 4' });
+        unmount();
+        expect(m.cancelJob).not.toHaveBeenCalled();
     });
 });
