@@ -35,7 +35,7 @@ am-16-environment-secrets → am-rs01-automation-results → am-p1-authoring-ui
 | 1 | Object repository UI (OR-01–04) | feat/am-p1-object-repository | pushed, done | scratchpad/pr-am-p1-object-repository.md |
 | 2 | Record from a test case (RC-01, RC-04, RC-05) | feat/am-p1-record-from-case | pushed, done | scratchpad/pr-am-p1-record-from-case.md |
 | 3 | Editor depth (AD-04–07) | feat/am-p1-editor-depth | pushed, done | scratchpad/pr-am-p1-editor-depth.md |
-| 4 | Data and browsers (PB-06, PB-04) | — | not started | — |
+| 4 | Data and browsers (PB-06, PB-04) | feat/am-p1-data-browsers | pushed, done | scratchpad/pr-am-p1-data-browsers.md |
 | 5 | Evidence (PB-03, RS-02, GV-02, RS-03) | — | not started | — |
 | 6 | Debug playback (PB-01, PB-02) | — | not started | — |
 | 7 | API testing (AP-01–05, RC-07) | — | not started | — |
@@ -85,14 +85,28 @@ am-16-environment-secrets → am-rs01-automation-results → am-p1-authoring-ui
 - Live on merge: automationService group routes + new keywords on save; frontend editor rows, Insert value, Advanced,
   Automate on shared steps.
 
-### 4. Data and browsers (PB-06, PB-04)
-- Branch: feat/am-p1-data-browsers (on feat/am-p1-editor-depth).
-- Next step: design. Plan: one job per dataset row (orchestrator fetches the case's dataset rows via testRepo with the
-  caller token), each result an iteration row (consumer keyed by a batch id; named run fills the matching iteration);
-  per-job browser + headed flag; Run panel picks browser, headed, data (all rows / row k / none) and a named run (new
-  testPlanExecution read route listing runs that hold the case). Lint's data-row warning goes away when Run carries rows.
+### 4. Data and browsers (PB-06, PB-04) — DONE, pushed 2026-12-26
+- Branch: feat/am-p1-data-browsers (on feat/am-p1-editor-depth). Head 55303f2.
+- Compare: https://github.com/arun-vedan/TestManagement/compare/feat/am-p1-editor-depth...feat/am-p1-data-browsers
+- PR body: /private/tmp/claude-501/-Users-arunganesha-srckubetest/bada8e10-b75d-4d24-a2ee-332f750565b9/scratchpad/pr-am-p1-data-browsers.md
+- Design: docs/superpowers/specs/2026-12-26-am-p1-data-browsers-design.md
+- Rulings (in requirements doc): one job per dataset row in a batch, each its own iteration row; named runs get
+  missing iteration rows; data values travel with results; headed is a run setting, browsers routed by capability.
+- Deferred minors: same-iteration double-delivery race; results not grouped by run (20-row cap); dataset-loading /
+  stale row choice; unchecked headed = runner default; older agents ignore viewport/locale; claimed batch jobs not
+  cancelled on partial failure; results.api shared test case vanishes by its last test (investigate).
+- Live on merge: testPlanExecutionService consumer batches + partial unique index automationBatchId + enrichment guard
+  + runs-for-case; frontend Run panel options.
+- Local: Playwright Firefox + WebKit installed in ~/Library/Caches/ms-playwright.
+
+### 5. Evidence (PB-03, RS-02, GV-02, RS-03)
+- Branch: feat/am-p1-evidence (on feat/am-p1-data-browsers).
+- Next step: design. S3-compatible object storage (MinIO locally) behind a config switch OFF by default (prod change +
+  cost → owner); agent captures screenshot, DOM snapshot, console and network (and Playwright trace) on failure,
+  uploads via short-lived presigned URLs issued by the orchestrator; retention per project; evidence on each step in
+  results; secrets masked in logs and screenshots (GV-02); "Raise defect" from a failed step, pre-filled (RS-03).
 
 ## Tooling (scratchpad, session bada8e10)
 - swap-to-branch.sh / restore-main.sh / kong-probe.sh + kong-paths.txt + kong-baseline-main.txt
-- bc/ Playwright browser-check config + specs (or.spec.ts slice 1, rc.spec.ts slice 2 with agent-driver.ts + fixture.ts) (run from frontend with NODE_PATH=$PWD/node_modules, SHOTS=..., .env.test loaded)
+- bc/ Playwright browser-check config + specs (or.spec.ts s1, rc.spec.ts s2 with agent-driver.ts + fixture.ts, dp.spec.ts s3 + run-agent.ts, db.spec.ts s4) (run from frontend with NODE_PATH=$PWD/node_modules, SHOTS=..., .env.test loaded)
 - Dev server: `set -a; . /Users/arunganesha/srckubetest/frontend/.env.development; set +a; BROWSER=none PORT=3000 npx craco start` in worktree frontend.
