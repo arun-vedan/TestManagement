@@ -80,7 +80,12 @@ jest.mock('../../../keycloak', () => ({
 // business TestCaseId, and a draft does not.
 jest.mock('../../../Components/automation/AutomationTab', () => ({
   __esModule: true,
-  AutomationTab: ({ testCaseId }: { testCaseId: string }) => <div data-testid="automation-tab">automation for {testCaseId}</div>,
+  AutomationTab: ({ testCaseId, datasetId, onBindDataset }: { testCaseId: string; datasetId?: string | null; onBindDataset?: (id: string) => Promise<void> }) => (
+    <div data-testid="automation-tab">
+      automation for {testCaseId} dataset={String(datasetId ?? null)}
+      <button onClick={() => void onBindDataset?.('ds-rec')}>bind recorded dataset</button>
+    </div>
+  ),
 }));
 
 jest.mock('../../../Hooks/usePermissions', () => ({
@@ -600,6 +605,16 @@ describe('TestCaseDetail automation tab', () => {
     await screen.findByText(/No comments yet/);
     fireEvent.click(screen.getByRole('tab', { name: 'Automation' }));
     expect(screen.getByTestId('automation-tab')).toHaveTextContent('automation for TC-1');
+  });
+
+  it('hands the tab the bound dataset, and binds a recorded dataset through the case save (RC-04)', async () => {
+    renderDetail();
+    await screen.findByText(/TC-1/);
+    await screen.findByText(/No comments yet/);
+    fireEvent.click(screen.getByRole('tab', { name: 'Automation' }));
+    expect(screen.getByTestId('automation-tab')).toHaveTextContent('dataset=null');
+    fireEvent.click(screen.getByRole('button', { name: 'bind recorded dataset' }));
+    await waitFor(() => expect(updateTestCase).toHaveBeenCalledWith(expect.objectContaining({ datasetId: 'ds-rec' }), expect.anything()));
   });
 
   it('a draft has no Automation tab: it has no TestCaseId yet', async () => {

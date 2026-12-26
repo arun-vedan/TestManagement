@@ -3,14 +3,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
 import theme from '../../../Theme/theme';
 import { AutomationTab } from '../AutomationTab';
-import { getVersion, listVersions } from '../../../api/automationApi';
+import { getVersion, listRunners, listVersions } from '../../../api/automationApi';
 import { usePermissions } from '../../../Hooks/usePermissions';
 import { Action, roleCan, Role } from '../../../permissions';
 
 // AD-01/AD-11: the Automation tab on a saved test case. The editor, the run
 // panel and the results list have their own tests; here they are stand-ins
 // that show what the tab hands them.
-jest.mock('../../../api/automationApi', () => ({ ...jest.requireActual('../../../api/automationApi'), listVersions: jest.fn(), getVersion: jest.fn() }));
+jest.mock('../../../api/automationApi', () => ({ ...jest.requireActual('../../../api/automationApi'), listVersions: jest.fn(), getVersion: jest.fn(), listRunners: jest.fn() }));
 jest.mock('../../../Hooks/usePermissions', () => ({ usePermissions: jest.fn() }));
 jest.mock('../../../workbench/detail/AssigneeSelect', () => ({ useUserDirectory: () => ({ data: [{ id: 'kc-asha', username: 'asha' }] }) }));
 jest.mock('../StepEditorDialog', () => ({
@@ -33,9 +33,20 @@ jest.mock('../RunPanel', () => ({
         </div>
     )
 }));
+jest.mock('../RecordPanel', () => ({
+    RecordPanel: (p: any) =>
+        p.open ? (
+            <div role="dialog" aria-label="record">
+                latest={p.latest ? `v${p.latest.version}:${p.latest.spec.steps.length}` : 'none'} dataset={String(p.datasetId)}
+                <button onClick={() => p.onSaved(4, ['Element Cart.Go is not in the object repository for shop yet'])}>fake recorded</button>
+                <button onClick={() => p.onBindDataset('ds-9')}>fake bind</button>
+            </div>
+        ) : null
+}));
 jest.mock('../AutomationResults', () => ({ AutomationResults: (p: any) => <div data-testid="results">results {p.testCaseId} await={String(p.awaitJobId)}</div> }));
 
 const mockVersions = listVersions as jest.Mock;
+const mockRunners = listRunners as jest.Mock;
 const mockGetVersion = getVersion as jest.Mock;
 
 function asRole(role: Role) {
@@ -53,11 +64,11 @@ const v = (version: number, steps: any[]) => ({
 const V1 = v(1, [{ open: { url: 'https://shop.test' } }]);
 const V3 = v(3, [{ open: { url: 'https://shop.test' } }, { click: { element: 'Login.SignIn' } }, { expect: { element: 'Home.Banner', contains: 'Welcome' } }]);
 
-function renderTab() {
+function renderTab(props: Partial<React.ComponentProps<typeof AutomationTab>> = {}) {
     render(
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
             <ThemeProvider theme={theme}>
-                <AutomationTab testCaseId="TC-12" />
+                <AutomationTab testCaseId="TC-12" {...props} />
             </ThemeProvider>
         </QueryClientProvider>
     );
@@ -66,6 +77,64 @@ function renderTab() {
 beforeEach(() => {
     jest.clearAllMocks();
     mockGetVersion.mockImplementation(async (_tc: string, n: number) => (n === 1 ? V1 : V3));
+    mockRunners.mockResolvedValue([]);
+});
+
+describe('Record (RC-01)', () => {
+    it('an author records into the latest version, with the case dataset, and sees the saved version', async () => {
+        asRole('contributor');
+        mockVersions.mockResolvedValue([{ ...V3, spec: undefined }]);
+        const onBindDataset = jest.fn().mockResolvedValue(undefined);
+        renderTab({ datasetId: 'ds-1', onBindDataset });
+        await screen.findByRole('list', { name: 'Steps of version 3' });
+        fireEvent.click(await screen.findByRole('button', { name: 'Record' }));
+        const dialog = screen.getByRole('dialog', { name: 'record' });
+        expect(dialog).toHaveTextContent('latest=v3:3 dataset=ds-1');
+        fireEvent.click(within(dialog).getByRole('button', { name: 'fake bind' }));
+        expect(onBindDataset).toHaveBeenCalledWith('ds-9');
+        fireEvent.click(within(dialog).getByRole('button', { name: 'fake recorded' }));
+        expect(screen.queryByRole('dialog', { name: 'record' })).not.toBeInTheDocument();
+        expect(screen.getByText('Saved version 4')).toBeInTheDocument();
+        expect(screen.getByText(/Cart.Go is not in the object repository/)).toBeInTheDocument();
+    });
+
+    it('a first recording starts from nothing', async () => {
+        asRole('contributor');
+        mockVersions.mockResolvedValue([]);
+        renderTab();
+        fireEvent.click(await screen.findByRole('button', { name: 'Record' }));
+        expect(screen.getByRole('dialog', { name: 'record' })).toHaveTextContent('latest=none');
+    });
+
+    it('a viewer has no Record', async () => {
+        asRole('viewer');
+        mockVersions.mockResolvedValue([{ ...V3, spec: undefined }]);
+        renderTab();
+        await screen.findByRole('list', { name: 'Steps of version 3' });
+        await waitFor(() => expect(mockRunners).toHaveBeenCalled());
+        expect(screen.queryByRole('button', { name: 'Record' })).not.toBeInTheDocument();
+    });
+
+    it('Record is hidden where automated runs are not available (production before the orchestrator)', async () => {
+        asRole('contributor');
+        mockRunners.mockRejectedValue({ response: { status: 404 } });
+        mockVersions.mockResolvedValue([{ ...V3, spec: undefined }]);
+        renderTab();
+        await screen.findByRole('list', { name: 'Steps of version 3' });
+        await waitFor(() => expect(mockRunners).toHaveBeenCalled());
+        expect(screen.queryByRole('button', { name: 'Record' })).not.toBeInTheDocument();
+    });
+
+    it('Record is offered only on the latest version', async () => {
+        asRole('contributor');
+        mockVersions.mockResolvedValue([{ ...V3, spec: undefined }, { ...V1, spec: undefined }]);
+        renderTab();
+        await screen.findByRole('button', { name: 'Record' });
+        fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Version' }));
+        fireEvent.click(screen.getByRole('option', { name: /^v1/ }));
+        await screen.findByRole('list', { name: 'Steps of version 1' });
+        expect(screen.queryByRole('button', { name: 'Record' })).not.toBeInTheDocument();
+    });
 });
 
 describe('AutomationTab', () => {

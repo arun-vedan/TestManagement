@@ -812,7 +812,17 @@ export function TestCaseDetail({ entityId }: TestCaseDetailProps): JSX.Element {
           // TestCaseId for its automated test to belong to.
           {
             label: 'Automation',
-            content: <AutomationTab testCaseId={String(values.TestCaseId ?? entityId)} />,
+            content: (
+              <AutomationTab
+                testCaseId={String(values.TestCaseId ?? entityId)}
+                datasetId={values.datasetId ?? null}
+                // RC-04: a recording's data columns may create a dataset; it is
+                // bound through this case's own field save, so its cache stays right.
+                onBindDataset={async (nextDatasetId) => {
+                  await commitField.mutateAsync({ fieldName: 'datasetId', value: nextDatasetId });
+                }}
+              />
+            ),
           },
         ]}
       />

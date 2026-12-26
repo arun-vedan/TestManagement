@@ -18,7 +18,10 @@ import {
     updateElementLocators,
     deleteElement,
     getElementUsage,
-    getUsageCounts
+    getUsageCounts,
+    startRecording,
+    getRecording,
+    stopRecording
 } from '../automationApi';
 
 jest.mock('../axios', () => ({
@@ -117,6 +120,21 @@ describe('api/automationApi.ts', () => {
         expect(mockGet).toHaveBeenLastCalledWith('/api/v1/automation/tests/usage', { params: { application: 'shop', element: 'Login.SignIn' } });
         await getUsageCounts('shop');
         expect(mockGet).toHaveBeenLastCalledWith('/api/v1/automation/tests/usage/counts', { params: { application: 'shop' } });
+    });
+
+    it('startRecording POSTs only the fields the server takes; getRecording and stopRecording address the job', async () => {
+        mockPost.mockResolvedValueOnce({ data: { data: { jobId: 'JOB-3', kind: 'record' } } });
+        expect(await startRecording({ testCaseId: 'TC-12', runnerId: 'RNR-1', application: 'shop', environmentId: 'e'.repeat(24), insertAfter: 2, data: [{ name: 'email', value: 'a' }] })).toEqual({ jobId: 'JOB-3', kind: 'record' });
+        expect(mockPost).toHaveBeenCalledWith('/api/v1/recordings', { testCaseId: 'TC-12', runnerId: 'RNR-1', application: 'shop', environmentId: 'e'.repeat(24), insertAfter: 2, data: [{ name: 'email', value: 'a' }] });
+        mockPost.mockResolvedValueOnce({ data: { data: { jobId: 'JOB-4' } } });
+        await startRecording({ testCaseId: 'TC-12', runnerId: 'RNR-1', application: 'shop', url: 'https://x.test' });
+        expect(mockPost).toHaveBeenLastCalledWith('/api/v1/recordings', { testCaseId: 'TC-12', runnerId: 'RNR-1', application: 'shop', url: 'https://x.test' });
+        mockGet.mockResolvedValueOnce({ data: { data: { jobId: 'JOB-3', recordedLines: [] } } });
+        expect(await getRecording('JOB-3')).toEqual({ jobId: 'JOB-3', recordedLines: [] });
+        expect(mockGet).toHaveBeenLastCalledWith('/api/v1/recordings/JOB-3');
+        mockPost.mockResolvedValueOnce({ data: { data: { jobId: 'JOB-3' } } });
+        await stopRecording('JOB-3');
+        expect(mockPost).toHaveBeenLastCalledWith('/api/v1/recordings/JOB-3/stop', {});
     });
 
     it('errorMessage gives the server error, or a plain fallback', () => {

@@ -4,7 +4,10 @@ import EditIcon from '@mui/icons-material/Edit';
 import RestoreIcon from '@mui/icons-material/Restore';
 import AddIcon from '@mui/icons-material/Add';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Job, TestVersion, errorMessage, getVersion, listVersions } from '../../api/automationApi';
+import { Job, TestVersion, errorMessage, getVersion, listRunners, listVersions } from '../../api/automationApi';
+import FiberManualRecordIcon from '@mui/icons-material/FiberManualRecord';
+import { RecordPanel } from './RecordPanel';
+import { getCurrentProjectId } from '../../currentProject';
 import { usePermissions } from '../../Hooks/usePermissions';
 import { AutomationSpec, describeStep } from '../../automation/spec';
 import { LintEnvironment } from '../../automation/lint';
@@ -21,14 +24,22 @@ import { useUserDirectory } from '../../workbench/detail/AssigneeSelect';
 
 export interface AutomationTabProps {
     testCaseId: string;
+    /** RC-04: the test case's bound dataset (testRepo _id), where recorded data columns go. */
+    datasetId?: string | null;
+    /** RC-04: binds a new dataset to the test case through the test case's own save. */
+    onBindDataset?: (datasetId: string) => Promise<void>;
 }
+
+const noBinding = async () => {
+    throw new Error('This test case cannot take a dataset from here; bind one on its Steps tab first');
+};
 
 interface EditorState {
     spec: AutomationSpec | null;
     baseVersion: number;
 }
 
-export function AutomationTab({ testCaseId }: AutomationTabProps): JSX.Element {
+export function AutomationTab({ testCaseId, datasetId, onBindDataset = noBinding }: AutomationTabProps): JSX.Element {
     const queryClient = useQueryClient();
     const { can } = usePermissions();
     const canAuthor = can('author_automation');
@@ -40,6 +51,12 @@ export function AutomationTab({ testCaseId }: AutomationTabProps): JSX.Element {
     const [saved, setSaved] = useState<{ version: number; warnings: string[] } | null>(null);
     const [environment, setEnvironment] = useState<LintEnvironment | null>(null);
     const [awaitJobId, setAwaitJobId] = useState<string | null>(null);
+    const [recording, setRecording] = useState(false);
+
+    // RC-01: Record needs the orchestrator; where it is absent (production
+    // before it deploys) the button is hidden, as Run is.
+    const runnersQuery = useQuery({ queryKey: ['automation', getCurrentProjectId(), 'runners'], queryFn: listRunners, staleTime: 15_000 });
+    const canRecord = canAuthor && runnersQuery.isSuccess;
 
     const versionsQuery = useQuery({ queryKey: ['automation', 'versions', testCaseId], queryFn: () => listVersions(testCaseId) });
     const versions = versionsQuery.data ?? [];
@@ -102,6 +119,28 @@ export function AutomationTab({ testCaseId }: AutomationTabProps): JSX.Element {
         />
     );
 
+    const recordPanel = recording ? (
+        <RecordPanel
+            open
+            testCaseId={testCaseId}
+            latest={latest > 0 && current && current.version === latest ? { version: latest, spec: current.spec } : null}
+            datasetId={datasetId}
+            onBindDataset={onBindDataset}
+            onClose={() => setRecording(false)}
+            onSaved={(version, warnings) => {
+                setRecording(false);
+                setSaved({ version, warnings });
+                setSelected(null);
+                queryClient.invalidateQueries({ queryKey: ['automation', 'versions', testCaseId] });
+            }}
+        />
+    ) : null;
+    const recordButton = (
+        <Button variant="outlined" color="error" startIcon={<FiberManualRecordIcon />} onClick={() => setRecording(true)}>
+            Record
+        </Button>
+    );
+
     const savedNotice = saved ? (
         <Alert severity={saved.warnings.length ? 'warning' : 'success'} sx={{ mb: 2 }} onClose={() => setSaved(null)}>
             <div>Saved version {saved.version}</div>
@@ -117,11 +156,15 @@ export function AutomationTab({ testCaseId }: AutomationTabProps): JSX.Element {
                 {savedNotice}
                 <Typography sx={{ mb: 1 }}>No automated test yet</Typography>
                 {canAuthor ? (
-                    <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditor({ spec: null, baseVersion: 0 })}>
-                        Create automated test
-                    </Button>
+                    <Stack direction="row" spacing={1}>
+                        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditor({ spec: null, baseVersion: 0 })}>
+                            Create automated test
+                        </Button>
+                        {canRecord ? recordButton : null}
+                    </Stack>
                 ) : null}
                 {editorDialog}
+                {recordPanel}
             </Box>
         );
     }
@@ -142,9 +185,12 @@ export function AutomationTab({ testCaseId }: AutomationTabProps): JSX.Element {
                 </TextField>
                 {canAuthor && current ? (
                     shown === latest ? (
-                        <Button variant="outlined" startIcon={<EditIcon />} onClick={() => setEditor({ spec: current.spec, baseVersion: latest })}>
-                            Edit steps
-                        </Button>
+                        <>
+                            <Button variant="outlined" startIcon={<EditIcon />} onClick={() => setEditor({ spec: current.spec, baseVersion: latest })}>
+                                Edit steps
+                            </Button>
+                            {canRecord ? recordButton : null}
+                        </>
                     ) : (
                         <Button variant="outlined" startIcon={<RestoreIcon />} onClick={() => setEditor({ spec: current.spec, baseVersion: latest })}>
                             Restore into editor
@@ -189,6 +235,7 @@ export function AutomationTab({ testCaseId }: AutomationTabProps): JSX.Element {
             </Typography>
             <AutomationResults testCaseId={testCaseId} awaitJobId={awaitJobId} />
             {editorDialog}
+            {recordPanel}
         </Box>
     );
 }

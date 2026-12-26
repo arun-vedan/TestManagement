@@ -62,6 +62,26 @@ export interface Job {
     finishedAt?: string | null;
 }
 
+/** RC-01: a record job. recordedLines grow while it records; recording is set once it passes. */
+export interface RecordingJob extends Job {
+    kind: 'record';
+    targetRunnerId?: string;
+    record?: { application: string; url: string; insertAfter: number; baseVersion: number };
+    recordedLines?: string[];
+    recording?: import('../automation/recordingSave').Recording;
+    stopRequested?: boolean;
+}
+
+export interface StartRecordingBody {
+    testCaseId: string;
+    runnerId: string;
+    application: string;
+    environmentId?: string;
+    url?: string;
+    insertAfter?: number;
+    data?: Array<{ name: string; value: string }>;
+}
+
 export interface Runner {
     runnerId: string;
     name: string;
@@ -152,6 +172,24 @@ export const getElementUsage = async (application: string, element: string): Pro
 
 export const getUsageCounts = async (application: string): Promise<Array<{ element: string; tests: number }>> =>
     (await axiosPrivate.get('/api/v1/automation/tests/usage/counts', { params: { application } })).data.data;
+
+export const startRecording = async (body: StartRecordingBody): Promise<RecordingJob> => {
+    const { testCaseId, runnerId, application, environmentId, url, insertAfter, data } = body;
+    return (await axiosPrivate.post('/api/v1/recordings', {
+        testCaseId,
+        runnerId,
+        application,
+        ...(environmentId ? { environmentId } : {}),
+        ...(url ? { url } : {}),
+        ...(insertAfter !== undefined ? { insertAfter } : {}),
+        ...(data && data.length > 0 ? { data } : {})
+    })).data.data;
+};
+
+export const getRecording = async (jobId: string): Promise<RecordingJob> => (await axiosPrivate.get(`/api/v1/recordings/${encodeURIComponent(jobId)}`)).data.data;
+
+export const stopRecording = async (jobId: string): Promise<RecordingJob> =>
+    (await axiosPrivate.post(`/api/v1/recordings/${encodeURIComponent(jobId)}/stop`, {})).data.data;
 
 export const queueJob = async (body: { testCaseId: string; version: number; environmentId?: string | null }): Promise<Job> => {
     const { environmentId, ...rest } = body;
