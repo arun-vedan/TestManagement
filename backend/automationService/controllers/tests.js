@@ -122,13 +122,27 @@ function createTestControllers({ TestVersion, clients, auditFn }) {
     const { application, element } = req.query;
     if (typeof application !== 'string' || application.length === 0) return next(new ErrorResponse('application is required', 400));
     if (typeof element !== 'string' || element.length === 0) return next(new ErrorResponse('element is required', 400));
+    // Three queries however many tests use the element (review I2): the
+    // candidates, every version number of those, then the latest ones in full.
     const candidates = await TestVersion.find({ ...scoped(req), application, elementRefs: element }).select('testCaseId');
-    const ids = [...new Set(candidates.map((v) => v.testCaseId))].sort((a, b) => caseNumber(a) - caseNumber(b));
+    const ids = [...new Set(candidates.map((v) => v.testCaseId))];
     const data = [];
-    for (const testCaseId of ids) {
-      const latest = await latestOf(req, testCaseId);
-      if (latest && latest.application === application && latest.elementRefs.includes(element)) {
-        data.push({ testCaseId, version: latest.version, steps: stepsUsing(latest.spec, element) });
+    if (ids.length > 0) {
+      const heads = await TestVersion.find({ ...scoped(req), testCaseId: { $in: ids } }).select('testCaseId version application elementRefs');
+      const latest = new Map();
+      for (const v of heads) if (!latest.has(v.testCaseId) || latest.get(v.testCaseId).version < v.version) latest.set(v.testCaseId, v);
+      const using = [...latest.values()].filter((v) => v.application === application && (v.elementRefs || []).includes(element));
+      if (using.length > 0) {
+        const wanted = new Map(using.map((v) => [v.testCaseId, v.version]));
+        const full = await TestVersion.find({
+          ...scoped(req),
+          testCaseId: { $in: [...wanted.keys()] },
+          version: { $in: [...new Set(wanted.values())] }
+        });
+        for (const v of full) {
+          if (wanted.get(v.testCaseId) === v.version) data.push({ testCaseId: v.testCaseId, version: v.version, steps: stepsUsing(v.spec, element) });
+        }
+        data.sort((a, b) => caseNumber(a.testCaseId) - caseNumber(b.testCaseId));
       }
     }
     res.status(200).json({ success: true, count: data.length, data });

@@ -168,9 +168,13 @@ export function ElementDetail({ element, canAuthor, canDelete, onSaved, onDelete
                 <DialogTitle id="delete-element-title">Delete {fullName}?</DialogTitle>
                 <DialogContent>
                     <DialogContentText>
-                        {users.length > 0
-                            ? `${users.map((u) => u.testCaseId).join(', ')} ${users.length === 1 ? 'uses' : 'use'} this element. Their steps will fail with "not in the object repository" until it is created again.`
-                            : 'No automated test uses this element.'}
+                        {usage.isLoading
+                            ? 'Checking which tests use it…'
+                            : usage.isError
+                              ? 'Which tests use this element could not be checked, so tests may still use it. Their steps would fail with "not in the object repository" until it is created again.'
+                              : users.length > 0
+                                ? `${users.map((u) => u.testCaseId).join(', ')} ${users.length === 1 ? 'uses' : 'use'} this element. Their steps will fail with "not in the object repository" until it is created again.`
+                                : 'No automated test uses this element.'}
                     </DialogContentText>
                     {deleteError ? (
                         <Alert severity="error" sx={{ mt: 1 }}>
@@ -180,7 +184,7 @@ export function ElementDetail({ element, canAuthor, canDelete, onSaved, onDelete
                 </DialogContent>
                 <DialogActions>
                     <Button onClick={() => setConfirming(false)}>Cancel</Button>
-                    <Button color="error" variant="contained" onClick={remove}>
+                    <Button color="error" variant="contained" onClick={remove} disabled={usage.isLoading}>
                         Delete
                     </Button>
                 </DialogActions>

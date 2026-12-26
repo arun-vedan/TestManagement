@@ -140,4 +140,25 @@ describe('ElementDetail', () => {
         expect(screen.getByLabelText('Locator 1 value')).toHaveValue('sign-in');
         expect(screen.getByRole('button', { name: 'Save locators' })).toBeDisabled();
     });
+
+    it('does not call the element unused while its usage is still loading (review I1)', () => {
+        mockUsage.mockReturnValue(new Promise(() => undefined));
+        renderDetail();
+        fireEvent.click(screen.getByRole('button', { name: 'Delete element' }));
+        const dialog = screen.getByRole('dialog');
+        expect(within(dialog).queryByText(/No automated test uses/)).not.toBeInTheDocument();
+        expect(within(dialog).getByText(/Checking which tests use it/)).toBeInTheDocument();
+        expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeDisabled();
+    });
+
+    it('warns that tests may use it when usage could not be checked (review I1)', async () => {
+        mockUsage.mockRejectedValue({ response: { status: 502, data: { error: 'automationService is unavailable' } } });
+        renderDetail();
+        await screen.findByText('automationService is unavailable');
+        fireEvent.click(screen.getByRole('button', { name: 'Delete element' }));
+        const dialog = screen.getByRole('dialog');
+        expect(within(dialog).queryByText(/No automated test uses/)).not.toBeInTheDocument();
+        expect(within(dialog).getByText(/could not be checked/)).toBeInTheDocument();
+        expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeEnabled();
+    });
 });

@@ -419,6 +419,27 @@ describe('where used (OR-03)', () => {
       { testCaseId: 'TC-1', version: 1, steps: [{ index: 2, step: { click: { element: 'Login.SignIn' } } }, { index: 4, step: { click: { element: 'Login.SignIn' } } }] }
     ]);
   });
+  test('looks up a fixed number of times however many tests use the element (review I2)', async () => {
+    const store = memoryStore(TestVersion, { unique: UNIQUE });
+    const cases = Object.fromEntries(Array.from({ length: 6 }, (_v, i) => [`TC-${i + 1}`, 1]));
+    const { app } = buildApp({ store, clients: fakeClients({ cases }) });
+    for (let i = 1; i <= 6; i += 1) await save(app, `TC-${i}`, { spec: loginSpec({ testCase: `TC-${i}` }), baseVersion: 0 });
+    await save(app, 'TC-6', { spec: loginSpec({ testCase: 'TC-6', steps: loginSpec().steps.slice(0, 2) }), baseVersion: 1 });
+    const calls = { find: 0, findOne: 0 };
+    const counted = new Proxy(store, {
+      get(target, prop) {
+        if (prop === 'find' || prop === 'findOne') calls[prop] += 1;
+        const v = target[prop];
+        return typeof v === 'function' ? v.bind(target) : v;
+      }
+    });
+    const { app: reading } = buildApp({ store: counted });
+    const resp = await request(reading).get(`${BASE}/usage?application=web-shop&element=Home.Banner`);
+    expect(resp.body.data.map((r) => [r.testCaseId, r.version])).toEqual([['TC-1', 1], ['TC-2', 1], ['TC-3', 1], ['TC-4', 1], ['TC-5', 1]]);
+    expect(resp.body.data[4].steps).toEqual([{ index: 3, step: loginSpec().steps[3] }]);
+    expect(calls.findOne).toBe(0);
+    expect(calls.find).toBeLessThanOrEqual(3);
+  });
 });
 
 describe('usage counts (OR-03)', () => {

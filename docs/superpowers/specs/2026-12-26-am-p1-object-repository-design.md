@@ -78,3 +78,9 @@ usage when an element is opened.
 
 ## Non-goals
 Rename, move between pages, custom locator strategies and frames/shadow DOM (OR-05, Phase 2), element screenshots.
+
+## Changes after the browser check and the whole-branch review (2026-12-26)
+- **Browser check:** the Saved message vanished when the page handed the saved element back (fixed, with a test); the page title sat under the fixed app bar (now offset like Reports).
+- **Review I1:** the delete confirmation said "No automated test uses this element" while usage was loading or had failed. It now says "Checking…" with Delete disabled while loading, and warns that tests may use it when the check failed.
+- **Review I2:** `usage` looked up each candidate test's latest version one by one. It now uses three queries whatever the number of tests.
+- **Deviation:** test ids under "Used by" are plain text, not links. The workbench does not open a test case from its URL (it restores tabs from its own store), so a link would land on the list. Deep links come with a workbench change.
