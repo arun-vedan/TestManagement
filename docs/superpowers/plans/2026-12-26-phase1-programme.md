@@ -33,7 +33,7 @@ am-16-environment-secrets → am-rs01-automation-results → am-p1-authoring-ui
 | # | Slice | Branch | Status | PR body |
 |---|---|---|---|---|
 | 1 | Object repository UI (OR-01–04) | feat/am-p1-object-repository | pushed, done | scratchpad/pr-am-p1-object-repository.md |
-| 2 | Record from a test case (RC-01, RC-04, RC-05) | — | not started | — |
+| 2 | Record from a test case (RC-01, RC-04, RC-05) | feat/am-p1-record-from-case | pushed, done | scratchpad/pr-am-p1-record-from-case.md |
 | 3 | Editor depth (AD-04–07) | — | not started | — |
 | 4 | Data and browsers (PB-06, PB-04) | — | not started | — |
 | 5 | Evidence (PB-03, RS-02, GV-02, RS-03) | — | not started | — |
@@ -58,12 +58,25 @@ am-16-environment-secrets → am-rs01-automation-results → am-p1-authoring-ui
   locator rows keyed by index; tree count cached 30 s vs fresh detail count; usageCounts no .lean(); long comment line.
 - Live on merge: automationService (usage steps + counts route), frontend (page + editor New element).
 
-### 2. Record from a test case
-- Branch: feat/am-p1-record-from-case (on feat/am-p1-object-repository).
-- Next step: write design docs/superpowers/specs/2026-12-26-am-p1-record-from-case-design.md (approach: record jobs
-  targeted at a chosen runner through the orchestrator; UI reviews and saves with the user's token).
+### 2. Record from a test case — DONE, pushed 2026-12-26
+- Branch: feat/am-p1-record-from-case (on feat/am-p1-object-repository). Head f68836a.
+- Compare: https://github.com/arun-vedan/TestManagement/compare/feat/am-p1-object-repository...feat/am-p1-record-from-case
+- PR body: /private/tmp/claude-501/-Users-arunganesha-srckubetest/bada8e10-b75d-4d24-a2ee-332f750565b9/scratchpad/pr-am-p1-record-from-case.md
+- Design: docs/superpowers/specs/2026-12-26-am-p1-record-from-case-design.md
+- Rulings (in requirements doc): record jobs + browser review/save; secrets never sent; data value into every dataset row
+  or new bound dataset; record only on own local runner; base64 recording; PERSONAL RUNNERS (refines AM-06: authors
+  register own local runner that takes only their record jobs).
+- Deferred minors: failed final complete only logged; replay `data` "<" mangled; any author can stop others'
+  recordings; e2e saves by hand (dataset path unit+browser only); no runners screen (slice 8).
+- Live on merge: frontend Record button (hidden without orchestrator); Kong path /api/v1/recordings. Orchestrator not deployed.
+- New e2e: `npm run e2e:record-case` (run it in later slices too).
+- Note: backend/testPlanExecutionService in the worktree needs `npm install --no-package-lock` (done) for its live suites.
+
+### 3. Editor depth (AD-04–07)
+- Branch: feat/am-p1-editor-depth (on feat/am-p1-record-from-case).
+- Next step: move scratchpad draft-s3-design.md into docs/superpowers/specs/2026-12-26-am-p1-editor-depth-design.md, plan, build.
 
 ## Tooling (scratchpad, session bada8e10)
 - swap-to-branch.sh / restore-main.sh / kong-probe.sh + kong-paths.txt + kong-baseline-main.txt
-- bc/ Playwright browser-check config + specs (run from frontend with NODE_PATH=$PWD/node_modules, SHOTS=..., .env.test loaded)
+- bc/ Playwright browser-check config + specs (or.spec.ts slice 1, rc.spec.ts slice 2 with agent-driver.ts + fixture.ts) (run from frontend with NODE_PATH=$PWD/node_modules, SHOTS=..., .env.test loaded)
 - Dev server: `set -a; . /Users/arunganesha/srckubetest/frontend/.env.development; set +a; BROWSER=none PORT=3000 npx craco start` in worktree frontend.
