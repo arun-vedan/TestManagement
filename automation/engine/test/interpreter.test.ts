@@ -194,4 +194,59 @@ describe('runSpec', () => {
     expect(result.errors).toEqual([expect.objectContaining({ path: 'steps[0]' })]);
     expect(engine.calls).toEqual([]);
   });
+
+  // Phase 1 editor depth (AD-04, AD-06, AD-07).
+  test('a captured value feeds later steps as ${vars.x} (AD-04)', async () => {
+    const engine = new FakeEngine({ 0: { status: 'passed', durationMs: 1, captured: 'Order 4711' } });
+    const spec = { ...loginSpec, steps: [{ capture: { element: 'Home.Banner', as: 'order' } }, { fill: { element: 'Login.Email', value: 'find ${vars.order}' } }, { expectTitle: { contains: '${vars.order}' } }] };
+    const result = await runSpec(spec, options(engine));
+    expect(result.status).toBe('passed');
+    expect(engine.steps[1]).toMatchObject({ keyword: 'fill', value: 'find Order 4711' });
+    expect(engine.steps[2]).toEqual({ keyword: 'expectTitle', contains: 'Order 4711' });
+    expect(result.steps.map((s) => s.summary)).toEqual(['Capture Home.Banner as ${vars.order}', 'Fill Login.Email with "find Order 4711"', 'Expect the page title to contain "Order 4711"']);
+  });
+
+  test('the new checks and waits resolve and read as sentences (AD-06, AD-07)', async () => {
+    const engine = new FakeEngine();
+    const spec = {
+      ...loginSpec,
+      steps: [
+        { expect: { element: 'Login.Email', value: '${data.email}' } },
+        { expect: { element: 'Login.SignIn', attribute: { name: 'aria-busy', equals: 'false' } } },
+        { expect: { element: 'Home.Banner', count: 0 } },
+        { expectUrl: { equals: '${env.baseUrl}/home' } },
+        { wait: { element: 'Home.Banner', until: 'visible', timeoutSeconds: 20 } },
+        { wait: { seconds: 2 } },
+        { capture: { element: 'Home.Banner', as: 'greeting', attribute: 'title' } }
+      ]
+    };
+    const result = await runSpec(spec, options(engine));
+    expect(result.status).toBe('passed');
+    expect(engine.steps[0]).toMatchObject({ keyword: 'expect', value: 'ann@example.com' });
+    expect(engine.steps[3]).toEqual({ keyword: 'expectUrl', equals: 'http://localhost:4100/home' });
+    expect(engine.steps[4]).toMatchObject({ keyword: 'wait', until: 'visible', timeoutSeconds: 20 });
+    expect(engine.steps[5]).toEqual({ keyword: 'wait', seconds: 2 });
+    expect(result.steps.map((s) => s.summary)).toEqual([
+      'Expect Login.Email to have the value "ann@example.com"',
+      'Expect Login.SignIn\'s aria-busy to be "false"',
+      'Expect 0 of Home.Banner',
+      'Expect the page URL to be "http://localhost:4100/home"',
+      'Wait until Home.Banner is visible (up to 20 s)',
+      'Wait 2 s',
+      'Capture the title of Home.Banner as ${vars.greeting}'
+    ]);
+  });
+
+  test('a capture of a secret-looking field is not special: the captured text is only as secret as the page shows it', async () => {
+    const spec = { ...loginSpec, steps: [{ fill: { element: 'Login.Password', value: '${secret.password}' } }, { capture: { element: 'Login.Password', as: 'pw' } }, { fill: { element: 'Login.Email', value: '${vars.pw}' } }] };
+    const result = await runSpec(spec, options(new FakeEngine({ 1: { status: 'passed', durationMs: 1, captured: 'hunter2-secret' } })));
+    expect(JSON.stringify(result)).not.toContain('hunter2-secret');
+  });
+
+  test('useGroup never reaches an engine: it is expanded where the run is queued (AD-05)', async () => {
+    const engine = new FakeEngine();
+    const result = await runSpec({ ...loginSpec, steps: [{ useGroup: { group: 'SS-1' } }] }, options(engine));
+    expect(result.error).toEqual({ kind: 'unsupported', message: expect.stringContaining('useGroup') });
+    expect(engine.calls).toEqual([]);
+  });
 });

@@ -12,7 +12,12 @@
 // bad step produces one precise error instead of six branches of noise.
 
 const SPEC_VERSION = 'srckube/v1';
-const STEP_KEYWORDS = ['open', 'click', 'fill', 'select', 'press', 'expect', 'apiRequest', 'expectValue'];
+// The first eight are the original v1 keywords; the rest were added in Phase 1
+// (AD-04 – AD-07) without changing them, so every stored spec stays valid (GR-7).
+const STEP_KEYWORDS = ['open', 'click', 'fill', 'select', 'press', 'expect', 'apiRequest', 'expectValue', 'expectUrl', 'expectTitle', 'wait', 'capture', 'useGroup'];
+const WAIT_STATES = ['visible', 'hidden', 'enabled'];
+const IDENT_PATTERN = '^[A-Za-z_][A-Za-z0-9_]*$';
+const GROUP_PATTERN = '^SS-[0-9]+$';
 const PRESS_KEYS = ['Enter', 'Tab', 'Escape'];
 
 const ELEMENT_PATTERN = '^[A-Za-z][A-Za-z0-9_]*\\.[A-Za-z][A-Za-z0-9_]*$';
@@ -61,8 +66,72 @@ const stepSchemas = {
     type: 'object',
     additionalProperties: false,
     required: ['element'],
-    properties: { element, visible: { const: true }, contains: text },
-    ...exactlyOneOf(['visible', 'contains'])
+    properties: {
+      element,
+      visible: { const: true },
+      contains: text,
+      // AD-06: the field's current value (may be empty), an attribute, how many match.
+      value: { type: 'string' },
+      attribute: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name', 'equals'],
+        properties: { name: text, equals: { type: 'string' } }
+      },
+      count: { type: 'integer', minimum: 0 }
+    },
+    ...exactlyOneOf(['visible', 'contains', 'value', 'attribute', 'count'])
+  },
+  // AD-06: the page's URL and title, auto-waited.
+  expectUrl: {
+    type: 'object',
+    additionalProperties: false,
+    properties: { equals: text, contains: text },
+    ...exactlyOneOf(['equals', 'contains'])
+  },
+  expectTitle: {
+    type: 'object',
+    additionalProperties: false,
+    properties: { equals: { type: 'string' }, contains: text },
+    ...exactlyOneOf(['equals', 'contains'])
+  },
+  // AD-07: an explicit wait, for an element's state or a number of seconds.
+  wait: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      element,
+      until: { enum: WAIT_STATES },
+      timeoutSeconds: { type: 'number', minimum: 1, maximum: 300 },
+      seconds: { type: 'number', minimum: 0.1, maximum: 60 }
+    },
+    dependentRequired: { element: ['until'], until: ['element'], timeoutSeconds: ['element'] },
+    ...exactlyOneOf(['element', 'seconds'])
+  },
+  // AD-04: the element's text (or one attribute) saved as ${vars.<as>}.
+  capture: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['element', 'as'],
+    properties: { element, as: { type: 'string', pattern: IDENT_PATTERN }, attribute: text }
+  },
+  // AD-05: the automated steps of shared step SS-n, with its parameters.
+  useGroup: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['group'],
+    properties: {
+      group: { type: 'string', pattern: GROUP_PATTERN },
+      with: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['name', 'value'],
+          properties: { name: { type: 'string', pattern: IDENT_PATTERN }, value: { type: 'string' } }
+        }
+      }
+    }
   },
   apiRequest: {
     type: 'object',
@@ -124,4 +193,22 @@ const schema = {
   }
 };
 
-module.exports = { schema, SPEC_VERSION, STEP_KEYWORDS, ELEMENT_PATTERN };
+// AD-05: a step group, the automation of a shared step. Same steps; no test
+// case; the parameters its steps may use as ${params.x}.
+const groupSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: 'https://srckube.dev/schemas/automation-spec/v1-group.json',
+  title: 'srckube automation step group v1',
+  type: 'object',
+  additionalProperties: false,
+  required: ['spec', 'group', 'application', 'params', 'steps'],
+  properties: {
+    spec: { const: SPEC_VERSION },
+    group: { type: 'string', pattern: GROUP_PATTERN },
+    application: text,
+    params: { type: 'array', items: { type: 'string', pattern: IDENT_PATTERN }, uniqueItems: true },
+    steps: schema.properties.steps
+  }
+};
+
+module.exports = { schema, groupSchema, SPEC_VERSION, STEP_KEYWORDS, ELEMENT_PATTERN, GROUP_PATTERN };

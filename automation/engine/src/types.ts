@@ -38,7 +38,15 @@ export type ResolvedStep =
   | { keyword: 'fill'; element: ResolvedElement; value: string; sensitive: boolean }
   | { keyword: 'select'; element: ResolvedElement; option: string }
   | { keyword: 'press'; element: ResolvedElement; key: 'Enter' | 'Tab' | 'Escape' }
-  | { keyword: 'expect'; element: ResolvedElement; visible?: true; contains?: string };
+  | { keyword: 'expect'; element: ResolvedElement; visible?: true; contains?: string; value?: string; attribute?: { name: string; equals: string }; count?: number }
+  // AD-06: the page itself.
+  | { keyword: 'expectUrl'; equals?: string; contains?: string }
+  | { keyword: 'expectTitle'; equals?: string; contains?: string }
+  // AD-07: an explicit wait, for an element's state or a number of seconds.
+  | { keyword: 'wait'; element: ResolvedElement; until: 'visible' | 'hidden' | 'enabled'; timeoutSeconds?: number }
+  | { keyword: 'wait'; seconds: number }
+  // AD-04: the element's text, or one attribute, handed back as StepResult.captured.
+  | { keyword: 'capture'; element: ResolvedElement; as: string; attribute?: string };
 
 export type StepErrorKind =
   | 'element-not-found'
@@ -59,6 +67,8 @@ export interface StepResult {
   status: 'passed' | 'failed';
   durationMs: number;
   error?: StepError;
+  /** AD-04: what a capture step read; the interpreter saves it as ${vars.<as>}. */
+  captured?: string;
 }
 
 export interface Evidence {

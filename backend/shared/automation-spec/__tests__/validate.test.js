@@ -9,9 +9,10 @@ describe('validateSpec — step spec v1 (AM-02)', () => {
     expect(validateSpec(example)).toEqual({ valid: true, errors: [] });
   });
 
-  test('exports the version and the eight v1 keywords', () => {
+  test('exports the version and the v1 keywords; the eight original ones first, unchanged (GR-7)', () => {
     expect(SPEC_VERSION).toBe('srckube/v1');
-    expect(STEP_KEYWORDS).toEqual(['open', 'click', 'fill', 'select', 'press', 'expect', 'apiRequest', 'expectValue']);
+    expect(STEP_KEYWORDS.slice(0, 8)).toEqual(['open', 'click', 'fill', 'select', 'press', 'expect', 'apiRequest', 'expectValue']);
+    expect(STEP_KEYWORDS.slice(8)).toEqual(['expectUrl', 'expectTitle', 'wait', 'capture', 'useGroup']);
   });
 
   test('rejects missing spec header', () => {

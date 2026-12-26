@@ -50,7 +50,19 @@ afterEach(async () => {
 
 describe('PlaywrightEngine', () => {
   test('declares the web keywords and screenshot, and nothing it cannot do', () => {
-    expect([...engine.capabilities].sort()).toEqual(['keyword:click', 'keyword:expect', 'keyword:fill', 'keyword:open', 'keyword:press', 'keyword:select', 'screenshot']);
+    expect([...engine.capabilities].sort()).toEqual([
+      'keyword:capture',
+      'keyword:click',
+      'keyword:expect',
+      'keyword:expectTitle',
+      'keyword:expectUrl',
+      'keyword:fill',
+      'keyword:open',
+      'keyword:press',
+      'keyword:select',
+      'keyword:wait',
+      'screenshot'
+    ]);
     expect(engine.id).toBe('playwright');
   });
 
@@ -200,5 +212,63 @@ describe('PlaywrightEngine.attach', () => {
     } finally {
       await browser.close();
     }
+  });
+});
+
+// AD-06 / AD-07 / AD-04 (Phase 1 editor depth): the new checks, waits and capture.
+describe('PlaywrightEngine editor depth', () => {
+  const Go = el('Depth.Go', { strategy: 'role', value: 'button', name: 'Go' });
+  const Spinner = el('Depth.Spinner', { strategy: 'css', value: '#spinner' });
+  const Next = el('Depth.Next', { strategy: 'css', value: '#next' });
+  const Qty = el('Depth.Qty', { strategy: 'label', value: 'Quantity' });
+  const Order = el('Depth.Order', { strategy: 'testId', value: 'order' });
+  const Remove = el('Dupes.Remove', { strategy: 'role', value: 'button', name: 'Remove' });
+
+  beforeEach(async () => {
+    await engine.start(session({ defaultTimeoutMs: 3000 }));
+    expect(await engine.run({ keyword: 'open', url: `${app.url}/depth` })).toMatchObject({ status: 'passed' });
+  });
+
+  test('expect value, attribute and count pass when right and name what they found when wrong', async () => {
+    // The spinner leaves after 400 ms; count it first.
+    expect(await engine.run({ keyword: 'expect', element: Spinner, count: 1 })).toMatchObject({ status: 'passed' });
+    expect(await engine.run({ keyword: 'expect', element: Qty, value: '2' })).toMatchObject({ status: 'passed' });
+    const wrong = await engine.run({ keyword: 'expect', element: Qty, value: '3' });
+    expect(wrong).toMatchObject({ status: 'failed', error: { kind: 'assertion', message: 'Expected Depth.Qty to have the value "3", but it has "2"' } });
+    expect(await engine.run({ keyword: 'expect', element: Next, attribute: { name: 'data-kind', equals: 'nav' } })).toMatchObject({ status: 'passed' });
+    const attr = await engine.run({ keyword: 'expect', element: Next, attribute: { name: 'data-kind', equals: 'x' } });
+    expect(attr.error?.message).toBe('Expected Depth.Next\'s data-kind to be "x", but it is "nav"');
+    expect(await engine.run({ keyword: 'open', url: `${app.url}/dupes` })).toMatchObject({ status: 'passed' });
+    expect(await engine.run({ keyword: 'expect', element: Remove, count: 2 })).toMatchObject({ status: 'passed' });
+    const count = await engine.run({ keyword: 'expect', element: Remove, count: 3 });
+    expect(count.error?.message).toBe('Expected 3 of Dupes.Remove, but found 2');
+    expect(await engine.run({ keyword: 'expect', element: Spinner, count: 0 })).toMatchObject({ status: 'passed' });
+  });
+
+  test('expectUrl and expectTitle wait for the page, and say what it was', async () => {
+    expect(await engine.run({ keyword: 'click', element: Next })).toMatchObject({ status: 'passed' });
+    expect(await engine.run({ keyword: 'expectUrl', contains: '/dupes?from=depth' })).toMatchObject({ status: 'passed' });
+    expect(await engine.run({ keyword: 'expectTitle', equals: 'Dupes' })).toMatchObject({ status: 'passed' });
+    const url = await engine.run({ keyword: 'expectUrl', equals: `${app.url}/nowhere` });
+    expect(url).toMatchObject({ status: 'failed', error: { kind: 'assertion' } });
+    expect(url.error?.message).toMatch(/^Expected the page URL to be ".*\/nowhere", but it is ".*\/dupes\?from=depth"$/);
+    const title = await engine.run({ keyword: 'expectTitle', contains: 'Cart' });
+    expect(title.error?.message).toBe('Expected the page title to contain "Cart", but it is "Dupes"');
+  });
+
+  test('wait for enabled and hidden, and for seconds', async () => {
+    expect(await engine.run({ keyword: 'wait', element: Go, until: 'enabled' })).toMatchObject({ status: 'passed' });
+    expect(await engine.run({ keyword: 'wait', element: Spinner, until: 'hidden' })).toMatchObject({ status: 'passed' });
+    const started = Date.now();
+    expect(await engine.run({ keyword: 'wait', seconds: 0.3 })).toMatchObject({ status: 'passed' });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(280);
+    const never = await engine.run({ keyword: 'wait', element: Spinner, until: 'visible', timeoutSeconds: 1 });
+    expect(never).toMatchObject({ status: 'failed', error: { kind: 'timeout', message: 'Depth.Spinner did not become visible within 1 s' } });
+  });
+
+  test('capture returns the element text, or an attribute', async () => {
+    expect(await engine.run({ keyword: 'capture', element: Order, as: 'order' })).toMatchObject({ status: 'passed', captured: 'Order 4711' });
+    expect(await engine.run({ keyword: 'capture', element: Next, as: 'href', attribute: 'href' })).toMatchObject({ status: 'passed', captured: '/dupes?from=depth' });
+    expect(await engine.run({ keyword: 'capture', element: Qty, as: 'q' })).toMatchObject({ status: 'passed', captured: '2' });
   });
 });

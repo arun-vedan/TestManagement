@@ -7,7 +7,8 @@
 // findReferences (which callers use to see what a value depends on), so the
 // two can never disagree about what counts as a reference.
 
-const NAMESPACES = ['env', 'data', 'secret', 'vars'];
+// params (AD-05) is valid only inside a step group, where `with` fills it.
+const NAMESPACES = ['env', 'data', 'secret', 'vars', 'params'];
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*$/;
 
 function scanReferences(value) {

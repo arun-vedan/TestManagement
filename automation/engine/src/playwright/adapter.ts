@@ -1,4 +1,6 @@
-// Playwright adapter (AM-03): open, click, fill, select, press, expect (visible, contains).
+// Playwright adapter (AM-03): open, click, fill, select, press, expect (visible,
+// contains, and since Phase 1 value, attribute, count), expectUrl, expectTitle,
+// wait and capture.
 //
 // Failures come back as sentences a manual tester can act on ("Could not find
 // Login.SignIn within 10 s"), never as Playwright's call logs. Waiting is
@@ -71,7 +73,20 @@ function truncate(text: string): string {
 
 export class PlaywrightEngine implements WebEngine {
   readonly id = 'playwright';
-  readonly capabilities = new Set(['keyword:open', 'keyword:click', 'keyword:fill', 'keyword:select', 'keyword:press', 'keyword:expect', 'screenshot']);
+  readonly capabilities = new Set([
+    'keyword:open',
+    'keyword:click',
+    'keyword:fill',
+    'keyword:select',
+    'keyword:press',
+    'keyword:expect',
+    // Phase 1 editor depth (AD-04, AD-06, AD-07).
+    'keyword:expectUrl',
+    'keyword:expectTitle',
+    'keyword:wait',
+    'keyword:capture',
+    'screenshot'
+  ]);
 
   private browser?: Browser;
   private context?: BrowserContext;
@@ -131,8 +146,25 @@ export class PlaywrightEngine implements WebEngine {
           break;
         case 'expect':
           if (step.visible) await this.expectVisible(step.element);
+          else if (step.value !== undefined) await this.expectValue(step.element, step.value);
+          else if (step.attribute) await this.expectAttribute(step.element, step.attribute.name, step.attribute.equals);
+          else if (step.count !== undefined) await this.expectCount(step.element, step.count);
           else await this.expectContains(step.element, step.contains ?? '');
           break;
+        case 'expectUrl':
+          await this.expectPage('URL', () => (this.page as Page).url(), step.equals, step.contains);
+          break;
+        case 'expectTitle':
+          await this.expectPage('title', () => (this.page as Page).title(), step.equals, step.contains);
+          break;
+        case 'wait':
+          if ('seconds' in step) await sleep(step.seconds * 1000);
+          else await this.waitFor(step.element, step.until, step.timeoutSeconds);
+          break;
+        case 'capture': {
+          const captured = await this.capture(step.element, step.attribute);
+          return { status: 'passed', durationMs: Date.now() - started, captured };
+        }
       }
       return { status: 'passed', durationMs: Date.now() - started };
     } catch (err) {
@@ -248,6 +280,101 @@ export class PlaywrightEngine implements WebEngine {
       kind: 'assertion',
       message: `Expected ${element.name} to contain "${expected}" but it showed "${truncate(last)}"`
     });
+  }
+
+  // AD-06: one element whose value, attribute or count matches, re-checked as the page changes.
+  private async expectValue(element: ResolvedElement, expected: string): Promise<void> {
+    const loc = this.locate(element);
+    let last: string | undefined;
+    const done = await this.settle(async () => {
+      const n = await loc.count();
+      if (n > 1) throw this.ambiguous(element, n);
+      last = n === 1 ? await loc.inputValue() : undefined;
+      return last === expected;
+    });
+    if (done) return;
+    if (last === undefined) throw new StepFailure({ kind: 'element-not-found', message: `Could not find ${element.name} within ${this.seconds()}` });
+    throw new StepFailure({ kind: 'assertion', message: `Expected ${element.name} to have the value "${expected}", but it has "${truncate(last)}"` });
+  }
+
+  private async expectAttribute(element: ResolvedElement, name: string, expected: string): Promise<void> {
+    const loc = this.locate(element);
+    let found = false;
+    let last: string | null = null;
+    const done = await this.settle(async () => {
+      const n = await loc.count();
+      if (n > 1) throw this.ambiguous(element, n);
+      found = n === 1;
+      last = found ? await loc.getAttribute(name) : null;
+      return last === expected;
+    });
+    if (done) return;
+    if (!found) throw new StepFailure({ kind: 'element-not-found', message: `Could not find ${element.name} within ${this.seconds()}` });
+    const shown = last === null ? 'it has none' : `it is "${truncate(last)}"`;
+    throw new StepFailure({ kind: 'assertion', message: `Expected ${element.name}'s ${name} to be "${expected}", but ${shown}` });
+  }
+
+  private async expectCount(element: ResolvedElement, expected: number): Promise<void> {
+    const loc = this.locate(element);
+    let last = 0;
+    const done = await this.settle(async () => {
+      last = await loc.count();
+      return last === expected;
+    });
+    if (done) return;
+    throw new StepFailure({ kind: 'assertion', message: `Expected ${expected} of ${element.name}, but found ${last}` });
+  }
+
+  private async expectPage(what: 'URL' | 'title', read: () => string | Promise<string>, equals?: string, contains?: string): Promise<void> {
+    let last = '';
+    const done = await this.settle(async () => {
+      last = await read();
+      return equals !== undefined ? last === equals : last.includes(contains ?? '');
+    });
+    if (done) return;
+    const wanted = equals !== undefined ? `to be "${equals}"` : `to contain "${contains}"`;
+    throw new StepFailure({ kind: 'assertion', message: `Expected the page ${what} ${wanted}, but it is "${truncate(last)}"` });
+  }
+
+  // AD-07: an explicit wait for one element's state.
+  private async waitFor(element: ResolvedElement, until: 'visible' | 'hidden' | 'enabled', timeoutSeconds?: number): Promise<void> {
+    const loc = this.locate(element);
+    const timeout = timeoutSeconds !== undefined ? timeoutSeconds * 1000 : this.timeoutMs;
+    try {
+      if (until === 'enabled') {
+        const deadline = Date.now() + timeout;
+        await loc.waitFor({ state: 'attached', timeout });
+        while (!(await loc.isEnabled())) {
+          if (Date.now() > deadline) throw new errors.TimeoutError('not enabled');
+          await sleep(50);
+        }
+      } else {
+        await loc.waitFor({ state: until, timeout });
+      }
+    } catch (err) {
+      if (isStrictViolation(err)) throw await this.strictFailure(element, loc);
+      if (isTimeout(err)) {
+        throw new StepFailure({ kind: 'timeout', message: `${element.name} did not become ${until} within ${Math.round(timeout / 100) / 10} s` });
+      }
+      throw err;
+    }
+  }
+
+  // AD-04: the element's text (a field's value), or one attribute.
+  private async capture(element: ResolvedElement, attribute?: string): Promise<string> {
+    const loc = this.locate(element);
+    let result = '';
+    await this.act(element, 'read', async (l) => {
+      await l.waitFor({ state: 'attached', timeout: this.timeoutMs });
+      if (attribute) {
+        result = (await l.getAttribute(attribute, { timeout: this.timeoutMs })) ?? '';
+        return;
+      }
+      const tag = await l.evaluate((n) => n.tagName);
+      result = ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) ? await l.inputValue({ timeout: this.timeoutMs }) : (await l.innerText({ timeout: this.timeoutMs })).trim();
+    });
+    void loc;
+    return result;
   }
 
   /**

@@ -75,7 +75,21 @@ function summarise(step: ResolvedStep): string {
     case 'press':
       return `Press ${step.key} in ${step.element.name}`;
     case 'expect':
-      return step.visible ? `Expect ${step.element.name} to be visible` : `Expect ${step.element.name} to contain "${step.contains}"`;
+      if (step.visible) return `Expect ${step.element.name} to be visible`;
+      if (step.value !== undefined) return `Expect ${step.element.name} to have the value "${step.value}"`;
+      if (step.attribute) return `Expect ${step.element.name}'s ${step.attribute.name} to be "${step.attribute.equals}"`;
+      if (step.count !== undefined) return `Expect ${step.count} of ${step.element.name}`;
+      return `Expect ${step.element.name} to contain "${step.contains}"`;
+    case 'expectUrl':
+    case 'expectTitle': {
+      const what = step.keyword === 'expectUrl' ? 'URL' : 'title';
+      return step.equals !== undefined ? `Expect the page ${what} to be "${step.equals}"` : `Expect the page ${what} to contain "${step.contains}"`;
+    }
+    case 'wait':
+      if ('seconds' in step) return `Wait ${step.seconds} s`;
+      return `Wait until ${step.element.name} is ${step.until}${step.timeoutSeconds !== undefined ? ` (up to ${step.timeoutSeconds} s)` : ''}`;
+    case 'capture':
+      return step.attribute ? `Capture the ${step.attribute} of ${step.element.name} as \${vars.${step.as}}` : `Capture ${step.element.name} as \${vars.${step.as}}`;
   }
 }
 
@@ -138,9 +152,26 @@ export async function runSpec(spec: unknown, options: RunOptions): Promise<RunRe
     if ('press' in step) return { keyword: 'press', element: element(step.press.element), key: step.press.key };
     if ('expect' in step) {
       const e = step.expect;
-      return e.visible
-        ? { keyword: 'expect', element: element(e.element), visible: true }
-        : { keyword: 'expect', element: element(e.element), contains: value(e.contains as string).value };
+      const el = element(e.element);
+      if ('visible' in e) return { keyword: 'expect', element: el, visible: true };
+      if ('value' in e) return { keyword: 'expect', element: el, value: value(e.value).value };
+      if ('attribute' in e) return { keyword: 'expect', element: el, attribute: { name: e.attribute.name, equals: value(e.attribute.equals).value } };
+      if ('count' in e) return { keyword: 'expect', element: el, count: e.count };
+      return { keyword: 'expect', element: el, contains: value(e.contains).value };
+    }
+    if ('expectUrl' in step || 'expectTitle' in step) {
+      const keyword = 'expectUrl' in step ? 'expectUrl' : 'expectTitle';
+      const body = ('expectUrl' in step ? step.expectUrl : (step as { expectTitle: { equals?: string; contains?: string } }).expectTitle) as { equals?: string; contains?: string };
+      return body.equals !== undefined ? { keyword, equals: value(body.equals).value } : { keyword, contains: value(body.contains as string).value };
+    }
+    if ('wait' in step) {
+      const w = step.wait;
+      if ('seconds' in w) return { keyword: 'wait', seconds: w.seconds };
+      return { keyword: 'wait', element: element(w.element), until: w.until, ...(w.timeoutSeconds !== undefined ? { timeoutSeconds: w.timeoutSeconds } : {}) };
+    }
+    if ('capture' in step) {
+      const c = step.capture;
+      return { keyword: 'capture', element: element(c.element), as: c.as, ...(c.attribute ? { attribute: c.attribute } : {}) };
     }
     // Unreachable: the capability check above refused every other keyword.
     throw new StepResolutionError(`Step keyword ${keywordOf(step)} has no web form`);
@@ -173,6 +204,13 @@ export async function runSpec(spec: unknown, options: RunOptions): Promise<RunRe
       try {
         resolved = resolveStep(step);
         result = await engine.run(resolved);
+        // AD-04: what a capture read is ${vars.<as>} from the next step on.
+        if (resolved.keyword === 'capture' && result.status === 'passed') {
+          context.vars[resolved.as] = result.captured ?? '';
+          const { captured: _drop, ...rest } = result;
+          void _drop;
+          result = rest;
+        }
       } catch (err) {
         const kind = err instanceof UnresolvedReferenceError || err instanceof StepResolutionError ? 'unresolved' : 'error';
         result = { status: 'failed', durationMs: Date.now() - started, error: { kind, message: (err as Error).message } };

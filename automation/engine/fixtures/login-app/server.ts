@@ -77,6 +77,14 @@ function dupesPage(): string {
 
 // More awkward pages for the recorder's review fixes.
 const extraPages: Record<string, () => string> = {
+  // AD-06 / AD-07: a button enabled late, a spinner removed late, a link and a field with a value.
+  '/depth': () => page('Depth', `<h1>Depth</h1>
+<button type="button" id="go" disabled>Go</button>
+<div id="spinner">Loading</div>
+<a id="next" href="/dupes?from=depth" data-kind="nav">Next page</a>
+<label for="qty">Quantity</label> <input id="qty" value="2">
+<p data-testid="order">Order 4711</p>
+<script>setTimeout(function () { document.getElementById('go').disabled = false; document.getElementById('spinner').remove(); }, 400);</script>`),
   // A show-password toggle turns the field into a text field mid-typing.
   '/pw': () => page('Pw', `<label for="pw">Password</label> <input id="pw" type="password">
 <button type="button" id="show" onclick="var f=document.getElementById('pw'); f.type = f.type === 'password' ? 'text' : 'password'">Show</button>`),
