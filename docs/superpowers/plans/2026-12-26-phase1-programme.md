@@ -24,7 +24,7 @@ am-16-environment-secrets → am-rs01-automation-results → am-p1-authoring-ui
 - Step rows keyed by index.
 - act() warnings in component tests.
 - Orchestrator live suites fail in parallel (run --runInBand).
-- `frontend/e2e/auth/persona.ts` "already a member" failure.
+- ~~`frontend/e2e/auth/persona.ts` "already a member" failure~~ (fixed in slice 1).
 - rs01: duplicate XADDs in bursts; sweeper stale query unindexed; no outbox backlog metric; late result can overwrite a
   manual verdict; Run-N number skip on duplicate-create race; own runs sort by delivery time; no mocked consumer retry tests.
 
@@ -32,7 +32,7 @@ am-16-environment-secrets → am-rs01-automation-results → am-p1-authoring-ui
 
 | # | Slice | Branch | Status | PR body |
 |---|---|---|---|---|
-| 1 | Object repository UI (OR-01–04) | feat/am-p1-object-repository | in progress | — |
+| 1 | Object repository UI (OR-01–04) | feat/am-p1-object-repository | pushed, done | scratchpad/pr-am-p1-object-repository.md |
 | 2 | Record from a test case (RC-01, RC-04, RC-05) | — | not started | — |
 | 3 | Editor depth (AD-04–07) | — | not started | — |
 | 4 | Data and browsers (PB-06, PB-04) | — | not started | — |
@@ -47,9 +47,23 @@ am-16-environment-secrets → am-rs01-automation-results → am-p1-authoring-ui
 
 ## Slice details
 
-### 1. Object repository UI
-- Branch: feat/am-p1-object-repository (on feat/am-p1-authoring-ui).
+### 1. Object repository UI — DONE, pushed 2026-12-26
+- Branch: feat/am-p1-object-repository (on feat/am-p1-authoring-ui). Head d9b9626.
+- Compare: https://github.com/arun-vedan/TestManagement/compare/feat/am-p1-authoring-ui...feat/am-p1-object-repository
+- PR body: /private/tmp/claude-501/-Users-arunganesha-srckubetest/bada8e10-b75d-4d24-a2ee-332f750565b9/scratchpad/pr-am-p1-object-repository.md
 - Design: docs/superpowers/specs/2026-12-26-am-p1-object-repository-design.md
-- Rulings: see design.
-- Deferred minors: —
-- Next step: build per plan docs/superpowers/plans/2026-12-26-am-p1-object-repository.md
+- Rulings (in requirements doc): own page not workbench module; element identity fixed (locators only); delete of a used
+  element allowed after UI confirmation; OR-03 met by reference.
+- Deferred minors: counts fetched per application at load; "Used by" test ids not links (workbench has no deep link);
+  locator rows keyed by index; tree count cached 30 s vs fresh detail count; usageCounts no .lean(); long comment line.
+- Live on merge: automationService (usage steps + counts route), frontend (page + editor New element).
+
+### 2. Record from a test case
+- Branch: feat/am-p1-record-from-case (on feat/am-p1-object-repository).
+- Next step: write design docs/superpowers/specs/2026-12-26-am-p1-record-from-case-design.md (approach: record jobs
+  targeted at a chosen runner through the orchestrator; UI reviews and saves with the user's token).
+
+## Tooling (scratchpad, session bada8e10)
+- swap-to-branch.sh / restore-main.sh / kong-probe.sh + kong-paths.txt + kong-baseline-main.txt
+- bc/ Playwright browser-check config + specs (run from frontend with NODE_PATH=$PWD/node_modules, SHOTS=..., .env.test loaded)
+- Dev server: `set -a; . /Users/arunganesha/srckubetest/frontend/.env.development; set +a; BROWSER=none PORT=3000 npx craco start` in worktree frontend.
