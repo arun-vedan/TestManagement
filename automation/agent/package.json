@@ -17,7 +17,9 @@
     "pree2e": "npm --prefix ../engine run build",
     "e2e": "ts-node --transpile-only e2e/queue-replay.ts",
     "pree2e:record": "npm --prefix ../engine run build",
-    "e2e:record": "ts-node --transpile-only e2e/record-replay.ts"
+    "e2e:record": "ts-node --transpile-only e2e/record-replay.ts",
+    "pree2e:record-case": "npm --prefix ../engine run build",
+    "e2e:record-case": "ts-node --transpile-only e2e/record-from-case.ts"
   },
   "dependencies": {
     "@srckube/automation-engine": "file:../engine",

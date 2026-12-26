@@ -109,7 +109,7 @@ Cost if wrong: the review step is one extra click, and record jobs share the job
   - save order (elements → dataset → version), the rename on 409, dataset create versus extend, the version 409;
   - permissions;
   - an axe check.
-- **e2e:** a new `npm run e2e:record -- --from-ui` mode that queues a record job through the API and drives the agent's recorder against the login fixture, then applies the save the UI would. The existing modes stay green.
+- **e2e:** a new `npm run e2e:record-case` script that queues a record job through the API and drives the agent's recorder against the login fixture, then applies the save the UI would. The existing modes stay green.
 - **Browser check:** Record from the tab with the real agent against the fixture, Stop, review, save, and see version N+1 and the dataset column.
 
 ## Rulings (mine, for the owner to check)
