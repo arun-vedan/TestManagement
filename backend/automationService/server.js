@@ -33,6 +33,7 @@ connectDB();
 
 const automation = require('./routes/automation')
 const TestVersion = require('./models/testVersion')
+const GroupVersion = require('./models/groupVersion')
 const { createTestsRouter, TESTS_PATH, XSS_EXEMPT_PATHS } = require('./routes/tests')
 const { createClients } = require('./lib/clients')
 
@@ -96,6 +97,7 @@ app.use(TESTS_PATH, createTestsRouter({
   scope: requireProjectScope,
   authorizeFn: authorize,
   TestVersion,
+  GroupVersion,
   clients: createClients(),
   auditFn: audit
 }))

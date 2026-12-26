@@ -1,6 +1,7 @@
 const express = require('express');
 const { ErrorResponse } = require('@srckube/service-core');
 const { createTestControllers } = require('../controllers/tests');
+const { createGroupControllers } = require('../controllers/groups');
 
 // Every route: keycloak.protect() → requireProjectScope() → authorize(action)
 // (GV-04). The middleware arrive as arguments so the unit tests can check
@@ -11,12 +12,24 @@ const TESTS_PATH = '/api/v1/automation/tests';
 // every unmatched request itself; the legacy router keeps the escaping.
 const XSS_EXEMPT_PATHS = [TESTS_PATH];
 
-function createTestsRouter({ protect, scope, authorizeFn, TestVersion, clients, auditFn }) {
-  const c = createTestControllers({ TestVersion, clients, auditFn });
+function createTestsRouter({ protect, scope, authorizeFn, TestVersion, GroupVersion, clients, auditFn }) {
+  const c = createTestControllers({ TestVersion, GroupVersion, clients, auditFn });
   const router = express.Router();
 
   router.route('/').get(protect(), scope(), authorizeFn('read'), c.list);
   // Before '/:testCaseId', which would otherwise take "usage" as an id.
+  // AD-05: step groups, before '/:testCaseId' like usage. They live under this
+  // router so they keep its "<" exemption and its catch-all 404.
+  if (GroupVersion) {
+    const g = createGroupControllers({ GroupVersion, clients, auditFn });
+    router.route('/groups').get(protect(), scope(), authorizeFn('read'), g.list);
+    router.route('/groups/:sharedStepId').get(protect(), scope(), authorizeFn('read'), g.getLatest);
+    router
+      .route('/groups/:sharedStepId/versions')
+      .get(protect(), scope(), authorizeFn('read'), g.versions)
+      .post(protect(), scope(), authorizeFn('author_automation'), g.save);
+    router.route('/groups/:sharedStepId/versions/:version').get(protect(), scope(), authorizeFn('read'), g.getVersion);
+  }
   router.route('/usage').get(protect(), scope(), authorizeFn('read'), c.usage);
   router.route('/usage/counts').get(protect(), scope(), authorizeFn('read'), c.usageCounts);
   router.route('/:testCaseId').get(protect(), scope(), authorizeFn('read'), c.getLatest);

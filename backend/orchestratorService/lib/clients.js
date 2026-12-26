@@ -53,6 +53,15 @@ function createClients({ request = requestWithRetry, env = process.env } = {}) {
       return { version: n, spec };
     },
 
+    /** AD-05: { version, group } of shared step SS-n's latest automated steps, or null. */
+    async getGroupVersion(req, sharedStepId) {
+      const path = `/api/v1/automation/tests/groups/${encodeURIComponent(sharedStepId)}`;
+      const resp = await call('automationService', { method: 'get', path, headers: forwardHeaders(req) }, { notFoundIsNull: true });
+      if (!resp) return null;
+      const { version, group } = resp.data.data;
+      return { version, group };
+    },
+
     /** { elements: [{ name, locators }], missing: [name] } in the caller's project. */
     async resolveElements(req, application, names) {
       const resp = await call('objectRepoService', {

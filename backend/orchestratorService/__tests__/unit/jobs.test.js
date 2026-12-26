@@ -30,10 +30,14 @@ const ENVIRONMENTS = {
 const RUN_ID = '65a1b2c3d4e5f60718293a50';
 const RUNS = { [RUN_ID]: { id: RUN_ID, name: 'Run-9', rows: [{ testCaseId: 'TC-1', iterationIndex: 0 }, { testCaseId: 'TC-5', iterationIndex: 0 }] } };
 
-function fakeClients({ versions = { 'TC-1': { 1: loginSpec(), 2: loginSpec() } }, elements = loginElements(), down = null, environments = ENVIRONMENTS, runs = RUNS, summaries = { 'TC-1': 'Log in' } } = {}) {
+function fakeClients({ versions = { 'TC-1': { 1: loginSpec(), 2: loginSpec() } }, elements = loginElements(), down = null, environments = ENVIRONMENTS, runs = RUNS, summaries = { 'TC-1': 'Log in' }, groups = {} } = {}) {
   const calls = [];
   return {
     calls,
+    async getGroupVersion(req, id) {
+      calls.push(['getGroupVersion', id]);
+      return groups[id] ? { version: 1, group: groups[id] } : null;
+    },
     async getRun(req, id) {
       calls.push(['getRun', id]);
       if (down === 'testPlanExecutionService') throw new DownstreamError('testPlanExecutionService', 502);
@@ -644,3 +648,59 @@ describe('where a stored test’s result goes (RS-01)', () => {
     expect(resp.body.data.environmentNumericId).toBe(4);
   });
 });
+
+// AD-05: step groups are expanded when a stored test is queued, so runners only
+// see plain steps; AD-04/06/07's keywords are web keywords.
+describe('queueing a stored test that uses step groups (AD-05)', () => {
+  const loginGroup = {
+    spec: 'srckube/v1',
+    group: 'SS-4',
+    application: 'login-fixture',
+    params: ['user'],
+    steps: [{ open: { url: '${env.baseUrl}/login' } }, { fill: { element: 'Login.Email', value: '${params.user}' } }, { useGroup: { group: 'SS-5' } }]
+  };
+  const submitGroup = { spec: 'srckube/v1', group: 'SS-5', application: 'login-fixture', params: [], steps: [{ click: { element: 'Login.SignIn' } }] };
+  const usingGroups = () => ({
+    ...loginSpec(),
+    steps: [{ useGroup: { group: 'SS-4', with: [{ name: 'user', value: '${data.email}' }] } }, { capture: { element: 'Home.Banner', as: 'hello' } }, { expectTitle: { contains: 'Home' } }, { wait: { seconds: 1 } }]
+  });
+
+  test('the job holds the expanded steps with parameters filled, and the elements the groups use', async () => {
+    const clients = fakeClients({ versions: { 'TC-1': { 3: usingGroups() } }, groups: { 'SS-4': loginGroup, 'SS-5': submitGroup } });
+    const { app, store } = buildApp({ clients });
+    const resp = await queue(app, { testCaseId: 'TC-1', data: [{ name: 'email', value: 'ann@example.com' }], env: [{ name: 'baseUrl', value: 'http://x' }] });
+    expect(resp.status).toBe(201);
+    const job = store.docs[0];
+    expect(job.spec.steps).toEqual([
+      { open: { url: '${env.baseUrl}/login' } },
+      { fill: { element: 'Login.Email', value: '${data.email}' } },
+      { click: { element: 'Login.SignIn' } },
+      { capture: { element: 'Home.Banner', as: 'hello' } },
+      { expectTitle: { contains: 'Home' } },
+      { wait: { seconds: 1 } }
+    ]);
+    expect(Array.from(job.elements, (e) => e.name).sort()).toEqual(['Home.Banner', 'Login.Email', 'Login.SignIn']);
+    expect(clients.calls.filter((c) => c[0] === 'getGroupVersion').map((c) => c[1])).toEqual(['SS-4', 'SS-5']);
+  });
+
+  test('a group with no automated steps, or a missing parameter, is 400 and queues nothing', async () => {
+    const none = buildApp({ clients: fakeClients({ versions: { 'TC-1': { 3: usingGroups() } }, groups: {} }) });
+    const r1 = await queue(none.app, { testCaseId: 'TC-1', data: [{ name: 'email', value: 'a' }], env: [{ name: 'baseUrl', value: 'http://x' }] });
+    expect(r1.status).toBe(400);
+    expect(r1.body.error).toMatch(/SS-4 has no automated steps/);
+    const noParam = { ...usingGroups(), steps: [{ useGroup: { group: 'SS-4' } }] };
+    const missing = buildApp({ clients: fakeClients({ versions: { 'TC-1': { 3: noParam } }, groups: { 'SS-4': loginGroup, 'SS-5': submitGroup } }) });
+    const r2 = await queue(missing.app, { testCaseId: 'TC-1', env: [{ name: 'baseUrl', value: 'http://x' }] });
+    expect(r2.status).toBe(400);
+    expect(r2.body.error).toMatch(/needs the parameter user/);
+    expect(none.store.docs.concat(missing.store.docs)).toHaveLength(0);
+  });
+
+  test('an inline spec with a step group is refused: groups run from a saved test', async () => {
+    const { app } = buildApp();
+    const resp = await queue(app, { ...loginJob(), spec: { ...loginSpec(), steps: [{ useGroup: { group: 'SS-4' } }] } });
+    expect(resp.status).toBe(400);
+    expect(resp.body.error).toMatch(/Step groups run from a saved test/);
+  });
+});
+

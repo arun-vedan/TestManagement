@@ -110,6 +110,26 @@ describe('orchestratorService jobs (live)', () => {
       expect(resp.data.data.elements.map((e) => e.name).sort()).toEqual(loginJob().elements.map((e) => e.name).sort());
     });
 
+    it('a step group is expanded at queue time, with its parameter filled (AD-05)', async () => {
+      const ss = await client.post('/api/v1/sharedstep', { title: 'Sign in (live group)', steps: [] }, auth());
+      expect(ss.status).toBe(201);
+      try {
+        const id = ss.data.data.SharedStepId;
+        const group = { spec: 'srckube/v1', group: id, application: app, params: ['who'], steps: [{ fill: { element: 'Login.Email', value: '${params.who}' } }, { click: { element: 'Login.SignIn' } }] };
+        expect((await client.post(`/api/v1/automation/tests/groups/${id}/versions`, { group, baseVersion: 0 }, auth())).status).toBe(201);
+        const latest = (await client.get(`/api/v1/automation/tests/${testCaseId}`, auth())).data.data.version;
+        const spec = { spec: 'srckube/v1', testCase: testCaseId, application: app, steps: [{ open: { url: '${env.baseUrl}/login' } }, { useGroup: { group: id, with: [{ name: 'who', value: '${data.email}' }] } }, { expectTitle: { contains: 'Home' } }] };
+        expect((await client.post(`/api/v1/automation/tests/${testCaseId}/versions`, { spec, baseVersion: latest }, auth())).status).toBe(201);
+        const { env, data } = loginJob();
+        const resp = await client.post('/api/v1/jobs', { testCaseId, env, data }, auth());
+        expect(resp.status).toBe(201);
+        created.push(resp.data.data.jobId);
+        expect(resp.data.data.spec.steps).toEqual([{ open: { url: '${env.baseUrl}/login' } }, { fill: { element: 'Login.Email', value: '${data.email}' } }, { click: { element: 'Login.SignIn' } }, { expectTitle: { contains: 'Home' } }]);
+      } finally {
+        await client.delete(`/api/v1/sharedstep/${ss.data.data._id}`, auth());
+      }
+    });
+
     it('an element deleted from the object repository is 400 at queue time', async () => {
       const removed = elementIds.pop();
       await client.delete(`/api/v1/objectrepo/elements/${removed}`, auth());

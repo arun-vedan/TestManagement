@@ -15,7 +15,7 @@ function strings(value, out = []) {
 function specRequirements(spec) {
   const keywords = [];
   const elements = new Set();
-  const names = { env: new Set(), data: new Set(), secret: new Set(), vars: new Set() };
+  const names = { env: new Set(), data: new Set(), secret: new Set(), vars: new Set(), params: new Set() };
   for (const step of spec.steps || []) {
     const keyword = Object.keys(step)[0];
     keywords.push(keyword);

@@ -41,7 +41,7 @@ const summary = (v) => ({
 
 const caseNumber = (testCaseId) => Number(testCaseId.slice(3));
 
-function createTestControllers({ TestVersion, clients, auditFn }) {
+function createTestControllers({ TestVersion, GroupVersion, clients, auditFn }) {
   const actor = (req) => req.kauth.grant.access_token.content.sub;
   const scoped = (req) => ({ projectId: req.projectScope.projectId });
   const noTest = (id) => new ErrorResponse(`${id} has no automated test`, 404);
@@ -85,6 +85,14 @@ function createTestControllers({ TestVersion, clients, auditFn }) {
         for (const name of missing) warnings.push(`Element ${name} is not in the object repository for ${spec.application} yet`);
       } catch (err) {
         warnings.push('Elements could not be checked');
+      }
+    }
+
+    // AD-05: a group with no automated steps yet saves, with a warning.
+    if (GroupVersion) {
+      const used = [...new Set((spec.steps || []).filter((st) => st && st.useGroup).map((st) => st.useGroup.group))];
+      for (const id of used) {
+        if (!(await GroupVersion.findOne({ ...scoped(req), sharedStepId: id }))) warnings.push(`Step group ${id} has no automated steps yet`);
       }
     }
 

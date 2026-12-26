@@ -52,6 +52,17 @@ function createClients({ request = requestWithRetry, env = process.env } = {}) {
       return { version: typeof found.version === 'number' ? found.version : 1 };
     },
 
+    /** AD-05: { title } of shared step SS-n in the caller's project, or null. */
+    async getSharedStep(req, sharedStepId) {
+      const resp = await call('testRepoService', {
+        method: 'get',
+        path: `/api/v1/sharedstep?SharedStepId=${encodeURIComponent(sharedStepId)}`,
+        headers: forwardHeaders(req)
+      });
+      const found = ((resp.data && resp.data.data) || []).find((s) => s.SharedStepId === sharedStepId);
+      return found ? { title: found.title } : null;
+    },
+
     /** { elements: [{ name, locators }], missing: [name] } in the caller's project. */
     async resolveElements(req, application, names) {
       const resp = await call('objectRepoService', {

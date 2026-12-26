@@ -121,3 +121,34 @@ describe('automationService tests (live)', () => {
     expect(resp.data.success).toBe(true);
   });
 });
+
+// AD-05: step groups through Kong, for a real shared step in testRepoService.
+describe('automationService step groups (live)', () => {
+  let token;
+  let shared;
+  const auth = () => ({ headers: { Authorization: `Bearer ${token}`, ...SCOPE } });
+
+  beforeAll(async () => {
+    token = await getServiceToken();
+    const ss = await client.post('/api/v1/sharedstep', { title: 'Log in as admin (live)', steps: [{ testStep: 'Log in', Expected: 'Home' }] }, auth());
+    expect(ss.status).toBe(201);
+    shared = ss.data.data;
+  });
+
+  afterAll(async () => {
+    if (shared) await client.delete(`/api/v1/sharedstep/${shared._id}`, auth());
+  });
+
+  it('saves a group with a "<" intact, reads it back, and lists it with its title', async () => {
+    const id = shared.SharedStepId;
+    const group = { spec: 'srckube/v1', group: id, application: APP, params: ['user'], steps: [{ fill: { element: 'Login.Email', value: '${params.user}' } }, { expect: { element: 'Login.Email', contains: 'a < b' } }] };
+    const saved = await client.post(`/api/v1/automation/tests/groups/${id}/versions`, { group, baseVersion: 0 }, auth());
+    expect(saved.status).toBe(201);
+    expect(saved.data.data).toMatchObject({ sharedStepId: id, version: 1, title: 'Log in as admin (live)' });
+    const read = await client.get(`/api/v1/automation/tests/groups/${id}`, auth());
+    expect(read.data.data.group).toEqual(group);
+    const list = await client.get('/api/v1/automation/tests/groups', auth());
+    expect(list.data.data.some((g) => g.sharedStepId === id && g.version === 1)).toBe(true);
+    expect((await client.post(`/api/v1/automation/tests/groups/${id}/versions`, { group, baseVersion: 0 }, auth())).status).toBe(409);
+  });
+});

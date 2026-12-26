@@ -85,7 +85,8 @@ const jobSchema = new mongoose.Schema(
     targetRunnerId: { type: String, default: null },
     record: {
       type: new mongoose.Schema(
-        { application: { type: String }, url: { type: String }, insertAfter: { type: Number }, baseVersion: { type: Number } },
+        // replaySteps (AD-05): the steps replayed first, groups expanded, when they used any.
+        { application: { type: String }, url: { type: String }, insertAfter: { type: Number }, baseVersion: { type: Number }, replaySteps: { type: mongoose.Schema.Types.Mixed } },
         { _id: false }
       ),
       default: undefined

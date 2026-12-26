@@ -213,4 +213,14 @@ describe('runRecordJob', () => {
     await runRecordJob(job(2), f.deps);
     expect(f.completions[0]).toEqual({ status: 'cancelled', evidence: [] });
   });
+
+  test('when the server expanded step groups for the replay, those steps are replayed; the merge keeps the stored ones (AD-05)', async () => {
+    const f = fakeDeps({}, [{ stop: true, cancel: false }]);
+    const grouped = [{ useGroup: { group: 'SS-4' } }, { click: { element: 'Login.SignIn' } }];
+    const expanded = [{ open: { url: '${env.baseUrl}/login' } }, { fill: { element: 'Login.Email', value: 'x' } }];
+    await runRecordJob(job(1, { spec: { spec: 'srckube/v1', testCase: 'TC-1', application: 'shop', steps: grouped }, record: { application: 'shop', url: 'https://shop.test', insertAfter: 1, baseVersion: 2, replaySteps: expanded } }), f.deps);
+    expect(f.replays[0].spec.steps).toEqual(expanded);
+    expect(decode(f.completions[0].recordingBase64).spec.steps).toEqual([grouped[0], { click: { element: 'Cart.Checkout' } }, grouped[1]]);
+  });
 });
+

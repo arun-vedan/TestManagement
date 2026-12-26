@@ -21,11 +21,13 @@ const { specRequirements } = require('../lib/specRequirements');
 const { expireStale } = require('../lib/stale');
 const { DownstreamError } = require('../lib/clients');
 const { createEnvironmentResolver } = require('../lib/environmentForJob');
+const { withGroupsExpanded } = require('../lib/groups');
 
 const JOB_ID_RE = /^JOB-[0-9]+$/;
 const TC_RE = /^TC-[0-9]+$/;
 const OBJECT_ID_RE = /^[a-f0-9]{24}$/i;
-const WEB_KEYWORDS = ['open', 'click', 'fill', 'select', 'press', 'expect'];
+// Phase 1 added expectUrl, expectTitle, wait and capture (AD-04, AD-06, AD-07).
+const WEB_KEYWORDS = ['open', 'click', 'fill', 'select', 'press', 'expect', 'expectUrl', 'expectTitle', 'wait', 'capture'];
 const STRATEGIES = ['role', 'testId', 'label', 'text', 'css', 'xpath'];
 const BROWSERS = ['chromium', 'firefox', 'webkit'];
 const FINISHED = ['passed', 'failed', 'cancelled', 'error'];
@@ -50,6 +52,7 @@ const isLocator = (l) =>
 /** Returns an error message, or null when the job can run. */
 function checkRunnable({ spec, elements, env, data, browser }) {
   const needs = specRequirements(spec);
+  if (needs.keywords.includes('useGroup')) return 'Step groups run from a saved test: save the test, then run it';
   const bad = needs.keywords.findIndex((k) => !WEB_KEYWORDS.includes(k));
   if (bad !== -1) return `Step ${bad + 1} (${needs.keywords[bad]}) cannot run on a web runner yet`;
   if (!isNamedElements(elements)) return 'elements must be a list of { name, locators } with no repeated names';
@@ -84,6 +87,10 @@ function createJobControllers({ Job, EnvironmentSettings, nextSequence, auditFn,
       if (!stored) {
         return new ErrorResponse(version === undefined ? `${testCaseId} has no automated test` : `${testCaseId} has no version ${version}`, 404);
       }
+      // AD-05: groups expand here, with the caller's token, before elements are resolved.
+      const expanded = await withGroupsExpanded(req, stored.spec, clients);
+      if (expanded.error) return new ErrorResponse(expanded.error, 400);
+      stored.spec = expanded.spec;
       const names = [...specRequirements(stored.spec).elements];
       let elements = [];
       if (names.length > 0) {

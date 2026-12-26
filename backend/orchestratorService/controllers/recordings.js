@@ -12,6 +12,7 @@ const { specRequirements } = require('../lib/specRequirements');
 const { expireStale } = require('../lib/stale');
 const { DownstreamError } = require('../lib/clients');
 const { createEnvironmentResolver } = require('../lib/environmentForJob');
+const { withGroupsExpanded } = require('../lib/groups');
 
 const JOB_ID_RE = /^JOB-[0-9]+$/;
 const TC_RE = /^TC-[0-9]+$/;
@@ -82,8 +83,22 @@ function createRecordingControllers({ Job, Runner, EnvironmentSettings, nextSequ
       return next(new ErrorResponse(`insertAfter must be a step number from 0 to ${stepCount}`, 400));
     }
 
-    // RC-05: the steps replayed before recording must be runnable here.
-    const prefix = { ...spec, steps: spec.steps.slice(0, insertAfter) };
+    // RC-05: the steps replayed before recording must be runnable here. Step
+    // groups among them are expanded for the replay (AD-05); the stored spec
+    // keeps its useGroup steps for the merge.
+    let prefix = { ...spec, steps: spec.steps.slice(0, insertAfter) };
+    let replaySteps;
+    if (prefix.steps.some((st) => st && st.useGroup)) {
+      let expanded;
+      try {
+        expanded = await withGroupsExpanded(req, prefix, clients);
+      } catch (err) {
+        return downstream(err, next);
+      }
+      if (expanded.error) return next(new ErrorResponse(expanded.error, 400));
+      prefix = expanded.spec;
+      replaySteps = expanded.spec.steps;
+    }
     const needs = specRequirements(prefix);
     const known = new Set(existing.map((e) => e.name));
     for (const name of needs.elements) if (!known.has(name)) return next(new ErrorResponse(`${name} is used before step ${insertAfter + 1} but is not in the object repository`, 400));
@@ -119,7 +134,7 @@ function createRecordingControllers({ Job, Runner, EnvironmentSettings, nextSequ
       testCaseId,
       testCaseSummary: summary,
       ...(stored ? { automationVersion: stored.version } : {}),
-      record: { application, url: baseUrl, insertAfter, baseVersion: stored ? stored.version : 0 },
+      record: { application, url: baseUrl, insertAfter, baseVersion: stored ? stored.version : 0, ...(replaySteps ? { replaySteps } : {}) },
       recordedLines: [],
       ...(environment ? { environmentId: environment.id, environmentName: environment.name, secretNames: environment.secretNames, protectedAtQueue: environment.protectedAtQueue } : {}),
       requiredCapabilities: [],

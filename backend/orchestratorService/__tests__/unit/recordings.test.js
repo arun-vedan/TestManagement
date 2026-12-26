@@ -18,10 +18,13 @@ const STAGING = '65a1b2c3d4e5f60718293a4b';
 const PROD = '65a1b2c3d4e5f60718293a4c';
 const NOW = new Date('2026-12-26T10:00:00Z');
 
-function fakeClients({ versions = { 'TC-1': { 2: loginSpec() } }, summaries = { 'TC-1': 'Log in', 'TC-2': 'New one' }, down = null } = {}) {
+function fakeClients({ versions = { 'TC-1': { 2: loginSpec() } }, summaries = { 'TC-1': 'Log in', 'TC-2': 'New one' }, down = null, groups = {} } = {}) {
   const calls = [];
   return {
     calls,
+    async getGroupVersion(req, id) {
+      return groups[id] ? { version: 1, group: groups[id] } : null;
+    },
     async getTestVersion(req, testCaseId) {
       calls.push(['getTestVersion', testCaseId]);
       if (down === 'automationService') throw new DownstreamError('automationService', 502);
@@ -179,6 +182,18 @@ describe('POST /recordings', () => {
   test('a viewer cannot record', async () => {
     const { app } = await buildApp({ role: 'viewer' });
     expect((await start(app, BODY)).status).toBe(403);
+  });
+});
+
+describe('resuming after a step group (AD-05)', () => {
+  test('the steps replayed first are the expanded ones; the stored spec keeps its useGroup for the merge', async () => {
+    const withGroup = { ...loginSpec(), steps: [{ useGroup: { group: 'SS-4', with: [{ name: 'user', value: '${data.email}' }] } }, { click: { element: 'Login.SignIn' } }] };
+    const group = { spec: 'srckube/v1', group: 'SS-4', application: 'login-fixture', params: ['user'], steps: [{ open: { url: '${env.baseUrl}/login' } }, { fill: { element: 'Login.Email', value: '${params.user}' } }] };
+    const { app, jobs } = await buildApp({ clients: fakeClients({ versions: { 'TC-1': { 2: withGroup } }, groups: { 'SS-4': group } }) });
+    const resp = await start(app, { ...BODY, insertAfter: 1 });
+    expect(resp.status).toBe(201);
+    expect(jobs.docs[0].spec.steps[0]).toEqual(withGroup.steps[0]);
+    expect(jobs.docs[0].record.replaySteps).toEqual([{ open: { url: '${env.baseUrl}/login' } }, { fill: { element: 'Login.Email', value: '${data.email}' } }]);
   });
 });
 

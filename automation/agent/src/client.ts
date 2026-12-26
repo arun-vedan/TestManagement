@@ -9,7 +9,7 @@ export interface ClaimedJob {
   kind?: 'run' | 'record';
   testCaseId?: string;
   /** RC-01 / RC-05: where to record and where the new steps go. */
-  record?: { application: string; url: string; insertAfter: number; baseVersion: number };
+  record?: { application: string; url: string; insertAfter: number; baseVersion: number; /** AD-05: the steps to replay, groups expanded. */ replaySteps?: unknown[] };
   spec: unknown;
   elements: Record<string, Array<{ strategy: string; value: string; name?: string }>>;
   env: Record<string, string>;

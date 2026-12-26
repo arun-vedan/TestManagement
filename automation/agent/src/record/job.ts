@@ -101,7 +101,9 @@ export async function runRecordJob(job: ClaimedJob, deps: RecordJobDeps): Promis
     ...(prefix.length > 0
       ? {
           replay: async (page: Page) => {
-            const outcome = await deps.replay(page, { ...spec, steps: prefix }, context, job.elements as Record<string, Locator[]>);
+            // AD-05: when the steps used groups, the server sends them expanded.
+            const replaySteps = (record.replaySteps as Step[] | undefined) ?? prefix;
+            const outcome = await deps.replay(page, { ...spec, steps: replaySteps }, context, job.elements as Record<string, Locator[]>);
             if (!outcome.ok) throw new ReplayFailed(outcome.message);
           }
         }
