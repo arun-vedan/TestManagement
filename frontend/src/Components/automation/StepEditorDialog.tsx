@@ -5,10 +5,12 @@ import {
     Autocomplete,
     Box,
     Button,
+    Checkbox,
     Chip,
     Dialog,
     DialogActions,
     DialogTitle,
+    FormControlLabel,
     IconButton,
     List,
     ListItem,
@@ -26,18 +28,18 @@ import AddIcon from '@mui/icons-material/Add';
 import CloseIcon from '@mui/icons-material/Close';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ElementPicker } from './ElementPicker';
+import { InsertOption, StepFields } from './StepFields';
 import { ElementFormDialog } from './ElementFormDialog';
 import WidgetsOutlinedIcon from '@mui/icons-material/WidgetsOutlined';
-import { Element, TestVersion, errorMessage, errorStatus, listElements, saveVersion } from '../../api/automationApi';
+import { Element, TestVersion, errorMessage, errorStatus, listElements, listGroups, saveGroupVersion, saveVersion } from '../../api/automationApi';
 import {
+    ADVANCED_KEYWORDS,
     AutomationSpec,
     EDITABLE_KEYWORDS,
     EditableKeyword,
     KEYWORD_LABELS,
-    PRESS_KEYS,
-    PressKey,
     Step,
+    savedVariables,
     blankStep,
     describeStep,
     isEditable,
@@ -67,81 +69,26 @@ export interface StepEditorDialogProps {
     onReload: () => void;
     /** A message from the tab to show at the top of the checks (a failed reload). */
     notice?: string | null;
+    /** AD-04: the test case's dataset columns, offered as ${data.x} and linted. */
+    dataColumns?: string[] | null;
+    /** AD-05: edit a step group (the automation of a shared step) instead of a test. */
+    group?: { sharedStepId: string; title: string; params: string[] };
 }
 
 interface FieldError { path: string; message: string }
 
 const STEP_PATH_RE = /^steps\[(\d+)\]/;
 
-function StepFields({ step, elements, onChange }: { step: Step; elements: Element[]; onChange: (s: Step) => void }): JSX.Element | null {
-    const picker = (element: string, set: (name: string) => Step) => <ElementPicker elements={elements} value={element} onChange={(name) => onChange(set(name))} />;
-    if ('open' in step) {
-        return <TextField size="small" label="URL" value={step.open.url} onChange={(e) => onChange({ open: { url: e.target.value } })} sx={{ flex: 1 }} />;
-    }
-    if ('click' in step) return picker(step.click.element, (element) => ({ click: { element } }));
-    if ('fill' in step) {
-        return (
-            <>
-                {picker(step.fill.element, (element) => ({ fill: { ...step.fill, element } }))}
-                <TextField size="small" label="Value" value={step.fill.value} onChange={(e) => onChange({ fill: { ...step.fill, value: e.target.value } })} sx={{ flex: 1 }} />
-            </>
-        );
-    }
-    if ('select' in step) {
-        return (
-            <>
-                {picker(step.select.element, (element) => ({ select: { ...step.select, element } }))}
-                <TextField size="small" label="Option" value={step.select.option} onChange={(e) => onChange({ select: { ...step.select, option: e.target.value } })} sx={{ flex: 1 }} />
-            </>
-        );
-    }
-    if ('press' in step) {
-        return (
-            <>
-                {picker(step.press.element, (element) => ({ press: { ...step.press, element } }))}
-                <TextField select size="small" label="Key" value={step.press.key} onChange={(e) => onChange({ press: { ...step.press, key: e.target.value as PressKey } })} sx={{ minWidth: 110 }}>
-                    {PRESS_KEYS.map((k) => (
-                        <MenuItem key={k} value={k}>
-                            {k}
-                        </MenuItem>
-                    ))}
-                </TextField>
-            </>
-        );
-    }
-    if ('expect' in step) {
-        const contains = step.expect.contains !== undefined;
-        const element = step.expect.element;
-        return (
-            <>
-                {picker(element, (name) => ({ expect: contains ? { element: name, contains: step.expect.contains } : { element: name, visible: true } }))}
-                <TextField
-                    select
-                    size="small"
-                    label="Check"
-                    value={contains ? 'contains' : 'visible'}
-                    onChange={(e) => onChange({ expect: e.target.value === 'contains' ? { element, contains: '' } : { element, visible: true } })}
-                    sx={{ minWidth: 130 }}
-                >
-                    <MenuItem value="visible">is visible</MenuItem>
-                    <MenuItem value="contains">contains</MenuItem>
-                </TextField>
-                {contains ? (
-                    <TextField size="small" label="Text" value={step.expect.contains} onChange={(e) => onChange({ expect: { element, contains: e.target.value } })} sx={{ flex: 1 }} />
-                ) : null}
-            </>
-        );
-    }
-    return null;
-}
-
-export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, environment, onClose, onSaved, onReload, notice }: StepEditorDialogProps): JSX.Element {
+export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, environment, onClose, onSaved, onReload, notice, dataColumns, group }: StepEditorDialogProps): JSX.Element {
     const [application, setApplication] = useState('');
     const [steps, setSteps] = useState<Step[]>([]);
     const [errors, setErrors] = useState<FieldError[]>([]);
     const [saveError, setSaveError] = useState<{ message: string; conflict: boolean } | null>(null);
     const [saving, setSaving] = useState(false);
     const [confirmClose, setConfirmClose] = useState(false);
+    // AD-07 / AD-05: Wait and Use group sit behind this switch.
+    const [advanced, setAdvanced] = useState(false);
+    const [paramsText, setParamsText] = useState('');
     // OR-01: the step whose New element dialog is open.
     const [creatingFor, setCreatingFor] = useState<number | null>(null);
     const queryClient = useQueryClient();
@@ -153,12 +100,16 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
         setErrors([]);
         setSaveError(null);
         setConfirmClose(false);
-    }, [open, initialSpec]);
+        setParamsText(group ? group.params.join(', ') : '');
+        setAdvanced(Boolean(initialSpec && initialSpec.steps.some((st) => ADVANCED_KEYWORDS.includes(stepKeyword(st) as EditableKeyword))));
+    }, [open, initialSpec, group]);
+    const params = Array.from(new Set(paramsText.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean)));
 
     // Unsaved work is never thrown away without asking (review I1).
     const initialApplication = initialSpec?.application ?? '';
     const initialSteps = initialSpec ? initialSpec.steps : [blankStep('open')];
-    const dirty = application !== initialApplication || JSON.stringify(steps) !== JSON.stringify(initialSteps);
+    const dirty =
+        application !== initialApplication || JSON.stringify(steps) !== JSON.stringify(initialSteps) || (group ? params.join(',') !== group.params.join(',') : false);
     const requestClose = () => (dirty ? setConfirmClose(true) : onClose());
 
     const elementsKey = ['automation', getCurrentProjectId(), 'elements'];
@@ -167,11 +118,26 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
     const applications = useMemo(() => Array.from(new Set(allElements.map((e) => e.application))).sort(), [allElements]);
     const elements = useMemo(() => allElements.filter((e) => e.application === application), [allElements, application]);
 
+    const groupsQuery = useQuery({ queryKey: ['automation', getCurrentProjectId(), 'groups'], queryFn: listGroups, enabled: open, staleTime: 30_000 });
+    const groups = useMemo(() => (groupsQuery.data ?? []).filter((g) => !application.trim() || g.application === application.trim()), [groupsQuery.data, application]);
+
     const spec: AutomationSpec = { spec: 'srckube/v1', testCase: testCaseId, application: application.trim(), steps };
     const warnings = lintSpec(spec, {
         elementNames: elementsQuery.isSuccess ? elements.map((e) => `${e.page}.${e.name}`) : null,
-        environment
+        environment,
+        dataColumns: dataColumns ?? null,
+        ...(group ? { params } : {}),
+        groups: groupsQuery.isSuccess ? Object.fromEntries(groupsQuery.data.map((g) => [g.sharedStepId, { title: g.title, params: g.params }])) : null
     });
+
+    // AD-04: the references each step's value fields may insert.
+    const insertOptions = (index: number): InsertOption[] => [
+        ...(dataColumns ?? []).map((name) => ({ group: 'Data' as const, name, reference: `\${data.${name}}` })),
+        ...(environment ? [...(environment.url ? ['baseUrl'] : []), ...environment.variables] : ['baseUrl']).map((name) => ({ group: 'Environment' as const, name, reference: `\${env.${name}}` })),
+        ...(environment ? environment.secrets : []).map((name) => ({ group: 'Secret' as const, name, reference: `\${secret.${name}}` })),
+        ...savedVariables(steps, index).map((name) => ({ group: 'Variable' as const, name, reference: `\${vars.${name}}` })),
+        ...(group ? params.map((name) => ({ group: 'Parameter' as const, name, reference: `\${params.${name}}` })) : [])
+    ];
 
     const stepErrors = (i: number) => errors.filter((e) => Number(STEP_PATH_RE.exec(e.path)?.[1]) === i);
     const otherErrors = errors.filter((e) => !STEP_PATH_RE.test(e.path));
@@ -196,6 +162,15 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
         setErrors([]);
         setSaveError(null);
         try {
+            if (group) {
+                const { data, warnings: serverWarnings } = await saveGroupVersion(
+                    group.sharedStepId,
+                    { spec: 'srckube/v1', group: group.sharedStepId, application: application.trim(), params, steps },
+                    baseVersion
+                );
+                onSaved(data as unknown as TestVersion, serverWarnings);
+                return;
+            }
             const { data, warnings: serverWarnings } = await saveVersion(testCaseId, spec, baseVersion);
             onSaved(data, serverWarnings);
         } catch (err) {
@@ -215,7 +190,7 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
                         <CloseIcon />
                     </IconButton>
                     <Typography id="step-editor-title" variant="h6" component="h2" sx={{ flex: 1 }}>
-                        Automated test · {testCaseId}
+                        {group ? `Step group · ${group.title} (${group.sharedStepId})` : `Automated test · ${testCaseId}`}
                         <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>
                             {baseVersion ? `editing from version ${baseVersion}` : 'new'}
                         </Typography>
@@ -237,9 +212,26 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
                         sx={{ maxWidth: 360, mb: 1 }}
                         renderInput={(params) => <TextField {...params} label="Application" helperText="The app under test; its elements are listed in the picker." />}
                     />
-                    <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                        Steps wait automatically for their element to be ready.
-                    </Typography>
+                    {group ? (
+                        <TextField
+                            size="small"
+                            label="Parameters"
+                            value={paramsText}
+                            onChange={(e) => setParamsText(e.target.value)}
+                            helperText="Names the tests fill in when they use this group, e.g. user, password. Use them as ${params.user}."
+                            sx={{ maxWidth: 480, mb: 1, display: 'flex' }}
+                        />
+                    ) : null}
+                    <Stack direction="row" alignItems="center" spacing={2} sx={{ mb: 1 }}>
+                        <Typography variant="body2" color="text.secondary">
+                            Steps wait automatically for their element to be ready.
+                        </Typography>
+                        <FormControlLabel
+                            control={<Checkbox size="small" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />}
+                            label="Advanced"
+                            title="Show explicit waits and step groups"
+                        />
+                    </Stack>
                     <Stack spacing={1}>
                         {steps.map((step, i) => {
                             const own = stepErrors(i);
@@ -259,13 +251,13 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
                                                     onChange={(e) => update(i, switchKeyword(step, e.target.value as EditableKeyword))}
                                                     sx={{ minWidth: 120 }}
                                                 >
-                                                    {EDITABLE_KEYWORDS.map((k) => (
+                                                    {EDITABLE_KEYWORDS.filter((k) => advanced || !ADVANCED_KEYWORDS.includes(k) || k === stepKeyword(step)).map((k) => (
                                                         <MenuItem key={k} value={k}>
                                                             {KEYWORD_LABELS[k]}
                                                         </MenuItem>
                                                     ))}
                                                 </TextField>
-                                                <StepFields step={step} elements={elements} onChange={(s) => update(i, s)} />
+                                                <StepFields step={step} elements={elements} onChange={(s) => update(i, s)} options={insertOptions(i)} groups={groups} />
                                                 {stepElement(step) !== undefined ? (
                                                     <IconButton
                                                         size="small"
@@ -365,7 +357,7 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
                             ))}
                         </List>
                     )}
-                    {!environment ? (
+                    {!environment && !group ? (
                         <Typography variant="caption" color="text.secondary">
                             Pick an environment in the Run panel to check its variables and secrets too.
                         </Typography>

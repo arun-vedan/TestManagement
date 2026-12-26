@@ -4,6 +4,7 @@ import { ThemeProvider } from '@mui/material';
 import theme from '../../../Theme/theme';
 import { AutomationTab } from '../AutomationTab';
 import { getVersion, listRunners, listVersions } from '../../../api/automationApi';
+import { getDataset } from '../../../api/datasetApi';
 import { usePermissions } from '../../../Hooks/usePermissions';
 import { Action, roleCan, Role } from '../../../permissions';
 
@@ -17,7 +18,7 @@ jest.mock('../StepEditorDialog', () => ({
     StepEditorDialog: (p: any) =>
         p.open ? (
             <div role="dialog" aria-label="editor">
-                base={p.baseVersion} steps={p.initialSpec ? p.initialSpec.steps.length : 'new'}
+                base={p.baseVersion} steps={p.initialSpec ? p.initialSpec.steps.length : 'new'} columns={(p.dataColumns ?? []).join(',')}
                 <button onClick={() => p.onSaved({ version: 4, testCaseId: 'TC-12' }, ['Element Login.SignIn is not in the object repository for shop yet'])}>fake save</button>
                 <button onClick={() => p.onReload()}>fake reload</button>
                 {p.notice ? <span>{p.notice}</span> : null}
@@ -33,6 +34,7 @@ jest.mock('../RunPanel', () => ({
         </div>
     )
 }));
+jest.mock('../../../api/datasetApi', () => ({ getDataset: jest.fn() }));
 jest.mock('../RecordPanel', () => ({
     RecordPanel: (p: any) =>
         p.open ? (
@@ -78,6 +80,18 @@ beforeEach(() => {
     jest.clearAllMocks();
     mockGetVersion.mockImplementation(async (_tc: string, n: number) => (n === 1 ? V1 : V3));
     mockRunners.mockResolvedValue([]);
+});
+
+describe('dataset columns in the editor (AD-04)', () => {
+    it("hands the editor the bound dataset's columns", async () => {
+        asRole('contributor');
+        (getDataset as jest.Mock).mockResolvedValue({ _id: 'ds-1', title: 'Logins', columns: ['email', 'password'], rows: [] });
+        mockVersions.mockResolvedValue([{ ...V3, spec: undefined }]);
+        renderTab({ datasetId: 'ds-1' });
+        await screen.findByRole('list', { name: 'Steps of version 3' });
+        fireEvent.click(screen.getByRole('button', { name: 'Edit steps' }));
+        await waitFor(() => expect(screen.getByRole('dialog', { name: 'editor' })).toHaveTextContent('columns=email,password'));
+    });
 });
 
 describe('Record (RC-01)', () => {

@@ -24,6 +24,7 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutline';
 import { EmptyState } from '../common/EmptyState';
 import usePermissions from '../../Hooks/usePermissions';
+import { GroupAutomationButton } from '../automation/GroupAutomationButton';
 import {
     SharedStep,
     SharedStepEntry,
@@ -80,6 +81,8 @@ export function SharedStepManagerDialog({ projectId, open, onClose }: SharedStep
     const { can } = usePermissions(projectId);
     const canWrite = can('write');
     const canDelete = can('delete');
+    // AD-05: authors give a shared step automated steps (a step group).
+    const canAutomate = can('author_automation');
 
     // Same key SharedStepPicker.tsx queries -- see that file's header
     // comment for why there is no per-module segment here.
@@ -207,8 +210,9 @@ export function SharedStepManagerDialog({ projectId, open, onClose }: SharedStep
                                         key={s._id}
                                         divider
                                         secondaryAction={
-                                            canWrite || canDelete ? (
+                                            canWrite || canDelete || canAutomate ? (
                                                 <>
+                                                    {canAutomate ? <GroupAutomationButton sharedStepId={s.SharedStepId} title={s.title} /> : null}
                                                     {canWrite ? (
                                                         <IconButton size="small" aria-label={`Edit ${s.title}`} onClick={() => openEdit(s)}>
                                                             <EditIcon fontSize="small" />

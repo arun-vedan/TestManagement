@@ -176,6 +176,35 @@ export const getElementUsage = async (application: string, element: string): Pro
 export const getUsageCounts = async (application: string): Promise<Array<{ element: string; tests: number }>> =>
     (await axiosPrivate.get('/api/v1/automation/tests/usage/counts', { params: { application } })).data.data;
 
+/** AD-05: a step group, the automation of a shared step. */
+export interface GroupSummary {
+    sharedStepId: string;
+    version: number;
+    title?: string;
+    application: string;
+    params: string[];
+}
+
+export interface StepGroupDoc {
+    spec: 'srckube/v1';
+    group: string;
+    application: string;
+    params: string[];
+    steps: Step[];
+}
+
+const groupsBase = '/api/v1/automation/tests/groups';
+
+export const listGroups = async (): Promise<GroupSummary[]> => (await axiosPrivate.get(groupsBase)).data.data;
+
+export const getGroup = async (sharedStepId: string): Promise<GroupSummary & { group: StepGroupDoc }> =>
+    (await axiosPrivate.get(`${groupsBase}/${encodeURIComponent(sharedStepId)}`)).data.data;
+
+export const saveGroupVersion = async (sharedStepId: string, group: StepGroupDoc, baseVersion: number): Promise<{ data: GroupSummary; warnings: string[] }> => {
+    const resp = await axiosPrivate.post(`${groupsBase}/${encodeURIComponent(sharedStepId)}/versions`, { group, baseVersion });
+    return { data: resp.data.data, warnings: resp.data.warnings ?? [] };
+};
+
 export const startRecording = async (body: StartRecordingBody): Promise<RecordingJob> => {
     const { testCaseId, runnerId, application, environmentId, url, insertAfter, data } = body;
     return (await axiosPrivate.post('/api/v1/recordings', {

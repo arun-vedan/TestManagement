@@ -1,6 +1,6 @@
 // AD-02: steps read as plain sentences, and the editor builds them from a
 // keyword plus typed fields.
-import { describeStep, blankStep, switchKeyword, setStepElement, isEditable, stepKeyword, stepElement, EDITABLE_KEYWORDS, Step } from '../spec';
+import { ADVANCED_KEYWORDS, savedVariables, describeStep, blankStep, switchKeyword, setStepElement, isEditable, stepKeyword, stepElement, EDITABLE_KEYWORDS, Step } from '../spec';
 
 describe('describeStep', () => {
     const cases: Array<[Step, string]> = [
@@ -23,7 +23,7 @@ describe('describeStep', () => {
 
 describe('step helpers', () => {
     it('lists the keywords the editor offers, in order', () => {
-        expect(EDITABLE_KEYWORDS).toEqual(['open', 'click', 'fill', 'select', 'press', 'expect']);
+        expect(EDITABLE_KEYWORDS.slice(0, 6)).toEqual(['open', 'click', 'fill', 'select', 'press', 'expect']);
     });
 
     it('gives a blank step for each keyword', () => {
@@ -60,5 +60,44 @@ describe('setStepElement', () => {
 
     it('leaves a step with no element unchanged', () => {
         expect(setStepElement({ open: { url: 'u' } }, 'C.D')).toEqual({ open: { url: 'u' } });
+    });
+});
+
+// Phase 1 editor depth (AD-04 – AD-07): the same sentences the engine reports.
+describe('new keywords', () => {
+    it('read as the engine reads them', () => {
+        expect(describeStep({ expect: { element: 'Cart.Qty', value: '2' } })).toBe('Expect Cart.Qty to have the value "2"');
+        expect(describeStep({ expect: { element: 'Cart.Go', attribute: { name: 'aria-disabled', equals: 'true' } } })).toBe('Expect Cart.Go\'s aria-disabled to be "true"');
+        expect(describeStep({ expect: { element: 'Cart.Row', count: 0 } })).toBe('Expect 0 of Cart.Row');
+        expect(describeStep({ expectUrl: { contains: '/cart' } })).toBe('Expect the page URL to contain "/cart"');
+        expect(describeStep({ expectTitle: { equals: 'Cart' } })).toBe('Expect the page title to be "Cart"');
+        expect(describeStep({ wait: { element: 'Cart.Spinner', until: 'hidden' } })).toBe('Wait until Cart.Spinner is hidden');
+        expect(describeStep({ wait: { element: 'Cart.Go', until: 'enabled', timeoutSeconds: 30 } })).toBe('Wait until Cart.Go is enabled (up to 30 s)');
+        expect(describeStep({ wait: { seconds: 2 } })).toBe('Wait 2 s');
+        expect(describeStep({ capture: { element: 'Order.No', as: 'orderNo' } })).toBe('Capture Order.No as ${vars.orderNo}');
+        expect(describeStep({ capture: { element: 'Order.Link', as: 'href', attribute: 'href' } })).toBe('Capture the href of Order.Link as ${vars.href}');
+        expect(describeStep({ useGroup: { group: 'SS-4', with: [{ name: 'user', value: '${data.email}' }] } })).toBe('Use step group SS-4 (user = "${data.email}")');
+        expect(describeStep({ useGroup: { group: 'SS-4' } }, { 'SS-4': 'Log in as admin' })).toBe('Use step group "Log in as admin" (SS-4)');
+    });
+
+    it('have blank steps, keep the element when switching, and wait and useGroup are advanced', () => {
+        expect(blankStep('expectUrl')).toEqual({ expectUrl: { contains: '' } });
+        expect(blankStep('expectTitle')).toEqual({ expectTitle: { contains: '' } });
+        expect(blankStep('capture', 'Order.No')).toEqual({ capture: { element: 'Order.No', as: '' } });
+        expect(blankStep('wait', 'Cart.Go')).toEqual({ wait: { element: 'Cart.Go', until: 'visible' } });
+        expect(blankStep('useGroup')).toEqual({ useGroup: { group: '' } });
+        expect(switchKeyword({ click: { element: 'Cart.Go' } }, 'wait')).toEqual({ wait: { element: 'Cart.Go', until: 'visible' } });
+        expect(ADVANCED_KEYWORDS).toEqual(['wait', 'useGroup']);
+        expect(EDITABLE_KEYWORDS).toEqual(['open', 'click', 'fill', 'select', 'press', 'expect', 'expectUrl', 'expectTitle', 'capture', 'wait', 'useGroup']);
+    });
+
+    it('savedVariables lists the variables earlier steps save, by step', () => {
+        const steps = [
+            { capture: { element: 'Order.No', as: 'orderNo' } },
+            { apiRequest: { method: 'GET' as const, url: 'x', save: { id: '$.id' } } },
+            { fill: { element: 'A.B', value: '' } }
+        ];
+        expect(savedVariables(steps, 0)).toEqual([]);
+        expect(savedVariables(steps, 2)).toEqual(['orderNo', 'id']);
     });
 });

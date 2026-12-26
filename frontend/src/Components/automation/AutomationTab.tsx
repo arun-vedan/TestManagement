@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Job, TestVersion, errorMessage, getVersion, listRunners, listVersions } from '../../api/automationApi';
 import FiberManualRecordIcon from '@mui/icons-material/FiberManualRecord';
 import { RecordPanel } from './RecordPanel';
+import { getDataset } from '../../api/datasetApi';
 import { getCurrentProjectId } from '../../currentProject';
 import { usePermissions } from '../../Hooks/usePermissions';
 import { AutomationSpec, describeStep } from '../../automation/spec';
@@ -57,6 +58,8 @@ export function AutomationTab({ testCaseId, datasetId, onBindDataset = noBinding
     // before it deploys) the button is hidden, as Run is.
     const runnersQuery = useQuery({ queryKey: ['automation', getCurrentProjectId(), 'runners'], queryFn: listRunners, staleTime: 15_000 });
     const canRecord = canAuthor && runnersQuery.isSuccess;
+    // AD-04: the bound dataset's columns, offered in the editor as ${data.x}.
+    const datasetQuery = useQuery({ queryKey: ['automation', getCurrentProjectId(), 'dataset', datasetId], queryFn: () => getDataset(datasetId as string), enabled: Boolean(datasetId) });
 
     const versionsQuery = useQuery({ queryKey: ['automation', 'versions', testCaseId], queryFn: () => listVersions(testCaseId) });
     const versions = versionsQuery.data ?? [];
@@ -109,6 +112,7 @@ export function AutomationTab({ testCaseId, datasetId, onBindDataset = noBinding
             initialSpec={editor?.spec ?? null}
             baseVersion={editor?.baseVersion ?? 0}
             environment={environment}
+            dataColumns={datasetId ? datasetQuery.data?.columns ?? null : []}
             onClose={() => {
                 setReloadError(null);
                 setEditor(null);

@@ -104,3 +104,50 @@ describe('lintSpec', () => {
         ]);
     });
 });
+
+// Phase 1 editor depth (AD-04 – AD-07).
+describe('lintSpec: editor depth', () => {
+    const E = { element: 'Login.Email' };
+    it('a captured variable is saved for later steps', () => {
+        const s = spec([{ capture: { element: 'Login.Email', as: 'mail' } }, { fill: { ...E, value: '${vars.mail}' } }, { expectTitle: { contains: 'x' } }]);
+        expect(messages(s, ctx())).toEqual([]);
+    });
+
+    it('${params.x} works only in a group, and must be declared there', () => {
+        const s = spec([{ fill: { ...E, value: '${params.user}' } }, { expectUrl: { contains: '/' } }]);
+        expect(messages(s, ctx())).toEqual(['Step 1: ${params.user} works only inside a step group']);
+        expect(messages(s, ctx({ params: ['user'] }))).toEqual([]);
+        expect(messages(s, ctx({ params: [] }))).toEqual(['Step 1: ${params.user} is not a parameter of this group']);
+    });
+
+    it('a group with no automated steps, or a missing parameter, is flagged', () => {
+        const groups = { 'SS-4': { title: 'Log in', params: ['user'] } };
+        const unknown = spec([{ useGroup: { group: 'SS-9' } }, { expectUrl: { contains: '/' } }]);
+        expect(messages(unknown, ctx({ groups }))).toEqual(['Step 1: SS-9 has no automated steps yet']);
+        const missing = spec([{ useGroup: { group: 'SS-4' } }, { expectUrl: { contains: '/' } }]);
+        expect(messages(missing, ctx({ groups }))).toEqual(['Step 1: "Log in" needs a value for user']);
+        const fine = spec([{ useGroup: { group: 'SS-4', with: [{ name: 'user', value: 'a' }] } }, { expectUrl: { contains: '/' } }]);
+        expect(messages(fine, ctx({ groups }))).toEqual([]);
+    });
+
+    it('a long fixed wait is discouraged; empty new fields are flagged', () => {
+        const s = spec([{ wait: { seconds: 12 } }, { expectUrl: { contains: '' } }, { capture: { element: 'Login.Email', as: '' } }, { useGroup: { group: '' } }, { expect: { ...E, attribute: { name: '', equals: 'x' } } }]);
+        expect(messages(s, ctx())).toEqual([
+            'Step 1: a fixed wait of 12 s slows every run; prefer waiting for an element',
+            'Step 2: the text is empty',
+            'Step 3: the variable name is empty',
+            'Step 4: the group is empty',
+            'Step 5: the attribute name is empty'
+        ]);
+    });
+
+    it('a data reference is checked against the dataset columns when they are known', () => {
+        const s = spec([{ fill: { ...E, value: '${data.email}' } }, { fill: { ...E, value: '${data.phone}' } }, { expectUrl: { contains: '/' } }]);
+        expect(messages(s, ctx({ dataColumns: ['email'] }))).toEqual(["Step 2: ${data.phone} is not a column of the test case's dataset"]);
+    });
+
+    it('URL, title, value, attribute and count checks are assertions', () => {
+        expect(messages(spec([{ expectTitle: { equals: 'Home' } }]), ctx())).toEqual([]);
+        expect(messages(spec([{ expect: { ...E, count: 0 } }]), ctx())).toEqual([]);
+    });
+});

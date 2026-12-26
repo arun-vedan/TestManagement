@@ -25,7 +25,15 @@ export interface LintContext {
     elementNames: string[] | null;
     /** The chosen environment, or null for none. */
     environment: LintEnvironment | null;
+    /** The test case's dataset columns, when known (AD-04). */
+    dataColumns?: string[] | null;
+    /** Editing a step group: its declared parameters (AD-05). Absent for a test. */
+    params?: string[];
+    /** Known step groups by shared step id, when loaded (AD-05). */
+    groups?: Record<string, { title?: string; params: string[] }> | null;
 }
+
+const LONG_WAIT_SECONDS = 10;
 
 const REF_RE = /^([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)$/;
 
@@ -59,9 +67,20 @@ function stringsIn(node: unknown, out: string[] = []): string[] {
 
 function emptyField(step: Step): string | null {
     if ('open' in step) return step.open.url.trim() ? null : 'the URL';
+    if ('useGroup' in step) return step.useGroup.group ? null : 'the group';
+    if ('expectUrl' in step || 'expectTitle' in step) {
+        const b = 'expectUrl' in step ? step.expectUrl : step.expectTitle;
+        // An empty title is a real check; an empty "contains" or URL is not.
+        if (b.contains !== undefined && !b.contains.trim()) return 'the text';
+        if ('expectUrl' in step && b.equals !== undefined && !b.equals.trim()) return 'the URL';
+        return null;
+    }
+    if ('wait' in step && step.wait.seconds !== undefined) return null;
     if (stepElement(step) === '') return 'the element';
     if ('select' in step && !step.select.option.trim()) return 'the option';
     if ('expect' in step && step.expect.contains !== undefined && !step.expect.contains.trim()) return 'the text';
+    if ('expect' in step && step.expect.attribute && !step.expect.attribute.name.trim()) return 'the attribute name';
+    if ('capture' in step && !step.capture.as.trim()) return 'the variable name';
     return null;
 }
 
@@ -96,17 +115,36 @@ export function lintSpec(spec: AutomationSpec, ctx: LintContext): LintWarning[] 
                     if (!env) add(`${ref.raw} needs an environment`);
                     else if (!bound.has(ref.name)) add(`${ref.raw} has no value in ${envLabel}`);
                 } else if (ref.namespace === 'data') {
-                    add(`${ref.raw} has no value: runs from here carry no data row yet`);
+                    if (ctx.dataColumns) {
+                        if (!ctx.dataColumns.includes(ref.name)) add(`${ref.raw} is not a column of the test case's dataset`);
+                    } else add(`${ref.raw} has no value: runs from here carry no data row yet`);
                 } else if (ref.namespace === 'vars' && !saved.has(ref.name)) {
                     add(`${ref.raw} is not saved by an earlier step`);
+                } else if (ref.namespace === 'params') {
+                    if (!ctx.params) add(`${ref.raw} works only inside a step group`);
+                    else if (!ctx.params.includes(ref.name)) add(`${ref.raw} is not a parameter of this group`);
                 }
             }
         }
 
+        if ('wait' in step && step.wait.seconds !== undefined && step.wait.seconds > LONG_WAIT_SECONDS) {
+            add(`a fixed wait of ${step.wait.seconds} s slows every run; prefer waiting for an element`);
+        }
+        if ('useGroup' in step && step.useGroup.group && ctx.groups) {
+            const g = ctx.groups[step.useGroup.group];
+            if (!g) add(`${step.useGroup.group} has no automated steps yet`);
+            else {
+                const given = new Set((step.useGroup.with ?? []).map((w) => w.name));
+                const missing = g.params.filter((p) => !given.has(p));
+                if (missing.length > 0) add(`${g.title ? `"${g.title}"` : step.useGroup.group} needs a value for ${missing.join(', ')}`);
+            }
+        }
+
         if ('apiRequest' in step && step.apiRequest.save) Object.keys(step.apiRequest.save).forEach((k) => saved.add(k));
+        if ('capture' in step && step.capture.as) saved.add(step.capture.as);
     });
 
-    const asserts = spec.steps.some((s) => ['expect', 'expectValue'].includes(stepKeyword(s)));
+    const asserts = spec.steps.some((s) => ['expect', 'expectValue', 'expectUrl', 'expectTitle'].includes(stepKeyword(s)));
     if (!asserts) warnings.push({ message: 'The test has no assertion (an Expect step)' });
     return warnings;
 }

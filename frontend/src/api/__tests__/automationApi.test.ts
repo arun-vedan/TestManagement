@@ -21,7 +21,10 @@ import {
     getUsageCounts,
     startRecording,
     getRecording,
-    stopRecording
+    stopRecording,
+    listGroups,
+    getGroup,
+    saveGroupVersion
 } from '../automationApi';
 
 jest.mock('../axios', () => ({
@@ -135,6 +138,18 @@ describe('api/automationApi.ts', () => {
         mockPost.mockResolvedValueOnce({ data: { data: { jobId: 'JOB-3' } } });
         await stopRecording('JOB-3');
         expect(mockPost).toHaveBeenLastCalledWith('/api/v1/recordings/JOB-3/stop', {});
+    });
+
+    it('step group calls address /api/v1/automation/tests/groups (AD-05)', async () => {
+        mockGet.mockResolvedValue({ data: { data: [] } });
+        await listGroups();
+        expect(mockGet).toHaveBeenLastCalledWith('/api/v1/automation/tests/groups');
+        await getGroup('SS-4');
+        expect(mockGet).toHaveBeenLastCalledWith('/api/v1/automation/tests/groups/SS-4');
+        mockPost.mockResolvedValueOnce({ data: { data: { version: 1 }, warnings: ['w'] } });
+        const group = { spec: 'srckube/v1' as const, group: 'SS-4', application: 'shop', params: [], steps: [{ click: { element: 'A.B' } }] };
+        expect(await saveGroupVersion('SS-4', group, 0)).toEqual({ data: { version: 1 }, warnings: ['w'] });
+        expect(mockPost).toHaveBeenLastCalledWith('/api/v1/automation/tests/groups/SS-4/versions', { group, baseVersion: 0 });
     });
 
     it('errorMessage gives the server error, or a plain fallback', () => {
