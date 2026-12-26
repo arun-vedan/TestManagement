@@ -189,3 +189,42 @@ describe('RecordingSession (RC-01 – RC-04)', () => {
     expect(steps()).toHaveLength(1);
   });
 });
+
+// RC-05: resuming in the middle of a test replays its first steps in the
+// recorder's own page, and nothing the replay does is recorded.
+describe('RecordingSession replay (RC-05)', () => {
+  test('replayed actions are not recorded; what the tester does next is, with no initial Open', async () => {
+    lines = [];
+    const online: string[] = [];
+    const { replayInPage } = await import('../../src/record/job');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'srckube-rec-'));
+    session = new RecordingSession({
+      testCaseId: 'TC-7',
+      application: 'login-fixture',
+      baseUrl: app.url,
+      existing: [Email],
+      headless: true,
+      log: (line) => void lines.push(line),
+      onLine: (line) => void online.push(line),
+      replay: async (p) => {
+        const outcome = await replayInPage(
+          p,
+          { spec: 'srckube/v1', testCase: 'TC-7', application: 'login-fixture', steps: [{ open: { url: '${env.baseUrl}/login' } }, { fill: { element: 'Login.Email', value: 'ann@example.com' } }] },
+          { env: { baseUrl: app.url }, data: {}, vars: {}, secrets: () => undefined },
+          { 'Login.Email': Email.locators },
+          dir
+        );
+        if (!outcome.ok) throw new Error(outcome.message);
+      }
+    });
+    const page = await session.start();
+    expect(await page.inputValue('#email')).toBe('ann@example.com');
+    await page.fill('#password', PASSWORD);
+    await page.click('button[type=submit]');
+    await stepsReach(2);
+    expect(steps()[0]).toEqual({ fill: { element: 'Login.Password', value: '${secret.loginPassword}' } });
+    expect(steps().some((s) => 'open' in s)).toBe(false);
+    expect(online[0]).toMatch(/^1\. Fill Login\.Password/);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});

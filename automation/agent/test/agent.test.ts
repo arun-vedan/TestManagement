@@ -218,3 +218,21 @@ describe('runAgent', () => {
     expect(orch.completed).toEqual({});
   });
 });
+
+describe('record jobs (RC-01)', () => {
+  test('a record job goes to the recorder, not the test runner', async () => {
+    const recorded: string[] = [];
+    orch.jobs.push({ ...job('JOB-9'), kind: 'record', testCaseId: 'TC-1', record: { application: 'login-fixture', url: app.url, insertAfter: 0, baseVersion: 0 } });
+    expect(await runAgent(options({ runRecord: async (j) => void recorded.push(j.jobId) }))).toBe(0);
+    expect(recorded).toEqual(['JOB-9']);
+    expect(orch.steps('JOB-9')).toEqual([]);
+  });
+
+  test('a job with no kind (an older server) is still run as a test', async () => {
+    const recorded: string[] = [];
+    orch.jobs.push(job('JOB-10'));
+    await runAgent(options({ runRecord: async (j) => void recorded.push(j.jobId) }));
+    expect(recorded).toEqual([]);
+    expect(orch.completed['JOB-10'].status).toBe('passed');
+  });
+});

@@ -31,6 +31,14 @@ export interface SessionOptions {
   log: (line: string) => void;
   /** Test seam: waits this long before handling each event, as a busy agent would. */
   eventDelayMs?: number;
+  /** RC-01: every line the recorder prints (steps and notes), for the live view in srckube. */
+  onLine?: (line: string) => void;
+  /**
+   * RC-05: runs the test's first steps in the page before recording starts.
+   * The page's events are ignored meanwhile, and the recording then starts
+   * where the replay left the page, with no initial Open step.
+   */
+  replay?: (page: Page) => Promise<void>;
 }
 
 interface PageEvent {
@@ -67,6 +75,7 @@ export class RecordingSession {
   private queue: Promise<void> = Promise.resolve();
   private lastEventAt = 0;
   private navigations = 0;
+  private muted = false;
 
   constructor(private readonly opts: SessionOptions) {
     this.recording = new Recording({ baseUrl: opts.baseUrl });
@@ -84,7 +93,7 @@ export class RecordingSession {
     this.context = await this.browser.newContext({ viewport: null, bypassCSP: true });
 
     await this.context.exposeBinding('__srckubeRecord', (source, event: PageEvent) => {
-      if (this.stopped || source.page !== this.page) return;
+      if (this.stopped || this.muted || source.page !== this.page) return;
       // A frame only ever reports what it cannot record.
       if (source.frame !== this.page.mainFrame() && event.kind !== 'unsupported') return;
       this.lastEventAt = Date.now();
@@ -103,7 +112,7 @@ export class RecordingSession {
       if (other !== page) this.act({ kind: 'unsupported', what: 'new tab or window' });
     });
     page.on('framenavigated', (frame) => {
-      if (frame !== page.mainFrame()) return;
+      if (frame !== page.mainFrame() || this.muted) return;
       this.navigations += 1;
       if (this.navigations > 1 && !this.paused && Date.now() - this.lastEventAt > ADDRESS_BAR_QUIET_MS) {
         this.enqueue(async () => this.act({ kind: 'open', url: frame.url() }));
@@ -111,6 +120,21 @@ export class RecordingSession {
     });
     page.on('domcontentloaded', () => void this.pushToolbar());
 
+    if (this.opts.replay) {
+      this.muted = true;
+      try {
+        await this.opts.replay(page);
+        // Fields the replay typed into are still pending in the page; drop them.
+        await page.evaluate(() => (window as any).__srckubeDiscard?.()).catch(() => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
+      } finally {
+        this.muted = false;
+      }
+      // Address-bar navigations from here on are recorded as Open steps.
+      this.navigations = 1;
+      this.lastEventAt = 0;
+      await this.pushToolbar();
+      return page;
+    }
     const startUrl = this.opts.startUrl ?? this.opts.baseUrl;
     this.act({ kind: 'open', url: startUrl });
     await page.goto(startUrl);
@@ -162,11 +186,15 @@ export class RecordingSession {
   private note(text: string) {
     this.recording.notes.push(text);
     this.opts.log(`Note: ${text}`);
+    this.opts.onLine?.(`Note: ${text}`);
   }
 
   private act(action: Action): void {
     const line = this.recording.add(action);
-    if (line) this.opts.log(line);
+    if (line) {
+      this.opts.log(line);
+      this.opts.onLine?.(line);
+    }
     void this.pushToolbar();
   }
 

@@ -5,6 +5,11 @@ import axios, { AxiosInstance } from 'axios';
 
 export interface ClaimedJob {
   jobId: string;
+  /** RC-01: 'record' opens the recorder instead of running a test. Absent from older servers: a run. */
+  kind?: 'run' | 'record';
+  testCaseId?: string;
+  /** RC-01 / RC-05: where to record and where the new steps go. */
+  record?: { application: string; url: string; insertAfter: number; baseVersion: number };
   spec: unknown;
   elements: Record<string, Array<{ strategy: string; value: string; name?: string }>>;
   env: Record<string, string>;
@@ -27,6 +32,8 @@ export interface Completion {
   status: 'passed' | 'failed' | 'cancelled' | 'error';
   error?: { kind: string; message: string };
   evidence: Array<{ kind: 'screenshot'; name: string; contentType: string; bytes: number }>;
+  /** RC-01: a finished recording, base64-encoded JSON, so the server's sanitizers cannot alter it. */
+  recordingBase64?: string;
 }
 
 export class TokenRejectedError extends Error {
@@ -84,6 +91,12 @@ export class OrchestratorClient {
   async jobSecrets(jobId: string): Promise<Record<string, string>> {
     const resp = await this.post<{ secrets: Array<{ name: string; value: string }> }>(`/api/v1/agent/jobs/${encodeURIComponent(jobId)}/secrets`, {});
     return Object.fromEntries((resp.data?.secrets || []).map((s) => [s.name, s.value]));
+  }
+
+  /** RC-01: the recorder's new step lines; the answer says whether the user pressed Stop or Discard. */
+  async recordingProgress(jobId: string, lines: string[]): Promise<{ stop: boolean; cancel: boolean }> {
+    const resp = await this.post<{ stop: boolean; cancel: boolean }>(`/api/v1/agent/jobs/${encodeURIComponent(jobId)}/recording`, { lines });
+    return { stop: Boolean(resp.data && resp.data.stop), cancel: Boolean(resp.data && resp.data.cancel) };
   }
 
   async complete(jobId: string, completion: Completion): Promise<void> {

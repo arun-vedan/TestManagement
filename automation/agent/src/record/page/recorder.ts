@@ -481,6 +481,13 @@ export function installRecorder(): void {
   }, true);
 
   window.addEventListener('pagehide', flush, true);
+  // RC-05: drops a typed field not yet sent, so what a replay typed before
+  // recording started is never sent as the tester's own step.
+  (window as any).__srckubeDiscard = () => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    if (timer) clearTimeout(timer);
+    timer = undefined;
+    dirty = null;
+  };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mountToolbar);
   else mountToolbar();

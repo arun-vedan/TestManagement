@@ -179,3 +179,26 @@ describe('PlaywrightEngine', () => {
     await engine.stop();
   });
 });
+
+// RC-05: the recorder replays a test's first steps in its own page before it
+// records, so the engine can run on a page it does not own, and leaves it open.
+describe('PlaywrightEngine.attach', () => {
+  test('runs steps on the given page, and stop() leaves that page and its browser open', async () => {
+    const { chromium } = await import('playwright-core');
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      const attached = new PlaywrightEngine();
+      attached.attach(page);
+      await attached.start(session());
+      expect(await attached.run({ keyword: 'open', url: `${app.url}/login` })).toMatchObject({ status: 'passed' });
+      expect(await attached.run({ keyword: 'fill', element: Email, value: 'ann@example.com', sensitive: false })).toMatchObject({ status: 'passed' });
+      await attached.stop();
+      expect(page.isClosed()).toBe(false);
+      expect(browser.isConnected()).toBe(true);
+      expect(await page.inputValue('#email').catch(() => page.getByLabel('Email').inputValue())).toBe('ann@example.com');
+    } finally {
+      await browser.close();
+    }
+  });
+});

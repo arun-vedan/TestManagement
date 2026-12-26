@@ -11,6 +11,8 @@ import path from 'path';
 import { runSpec, staticElements, RunResult, WebEngine, Locator } from '@srckube/automation-engine';
 import { ClaimedJob, Completion, OrchestratorClient, TokenRejectedError } from './client';
 import { layeredSecrets } from './secrets';
+import { runRecordJob, replayInPage } from './record/job';
+import { RecordingSession } from './record/session';
 
 export interface AgentOptions {
   client: OrchestratorClient;
@@ -26,6 +28,8 @@ export interface AgentOptions {
   backoffMs?: number[];
   claimWaitMs?: number;
   heartbeatMs?: number;
+  /** RC-01: how a record job is handled; the real recorder by default (a test seam). */
+  runRecord?: (job: ClaimedJob) => Promise<void>;
 }
 
 const DEFAULT_BACKOFF = [1000, 2000, 4000, 8000, 16000, 30000];
@@ -121,6 +125,18 @@ async function runJob(job: ClaimedJob, o: AgentOptions): Promise<void> {
   o.log(`${job.jobId} ${completion.status} in ${Date.now() - started} ms${completion.error ? `: ${completion.error.message}` : ''}`);
 }
 
+// RC-01 / RC-05: the user pressed Record in srckube and picked this runner.
+async function recordJob(job: ClaimedJob, o: AgentOptions): Promise<void> {
+  o.log(`${job.jobId} claimed: record ${job.testCaseId ?? ''}`);
+  await runRecordJob(job, {
+    client: o.client,
+    createSession: (opts) => new RecordingSession(opts),
+    replay: (page, spec, context, elements) => replayInPage(page, spec, context, elements, path.join(o.outputDir, job.jobId)),
+    secrets: o.secrets,
+    log: o.log
+  });
+}
+
 /** Runs until stopped (or after one job with `once`). Returns the process exit code. */
 export async function runAgent(o: AgentOptions): Promise<number> {
   const backoff = o.backoffMs ?? DEFAULT_BACKOFF;
@@ -173,7 +189,8 @@ export async function runAgent(o: AgentOptions): Promise<number> {
         continue;
       }
       if (!job) continue;
-      await runJob(job, o);
+      if (job.kind === 'record') await (o.runRecord ?? ((j: ClaimedJob) => recordJob(j, o)))(job);
+      else await runJob(job, o);
       if (o.once) return 0;
     }
   } catch (err) {

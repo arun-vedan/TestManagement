@@ -82,10 +82,23 @@ export class PlaywrightEngine implements WebEngine {
   /** Fields that were given a secret; covered in every screenshot (GV-02). */
   private secretFields: PwLocator[] = [];
 
+  /** A page this engine runs on but does not own (RC-05: the recorder's own page). */
+  private attached?: Page;
+
+  /** Run on this page instead of launching a browser; stop() then leaves it open. */
+  attach(page: Page): void {
+    this.attached = page;
+  }
+
   async start(session: SessionConfig): Promise<void> {
     this.timeoutMs = session.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.outputDir = session.outputDir;
     this.secretFields = [];
+    if (this.attached) {
+      this.page = this.attached;
+      this.page.setDefaultTimeout(this.timeoutMs);
+      return;
+    }
     this.browser = await launchers[session.browser].launch({ headless: session.headless });
     this.context = await this.browser.newContext({ viewport: session.viewport, locale: session.locale });
     this.page = await this.context.newPage();
@@ -138,6 +151,10 @@ export class PlaywrightEngine implements WebEngine {
   }
 
   async stop(): Promise<void> {
+    if (this.attached) {
+      this.page = undefined;
+      return;
+    }
     const browser = this.browser;
     this.page = undefined;
     this.context = undefined;
