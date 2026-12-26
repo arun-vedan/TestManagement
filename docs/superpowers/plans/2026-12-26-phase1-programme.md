@@ -34,7 +34,7 @@ am-16-environment-secrets → am-rs01-automation-results → am-p1-authoring-ui
 |---|---|---|---|---|
 | 1 | Object repository UI (OR-01–04) | feat/am-p1-object-repository | pushed, done | scratchpad/pr-am-p1-object-repository.md |
 | 2 | Record from a test case (RC-01, RC-04, RC-05) | feat/am-p1-record-from-case | pushed, done | scratchpad/pr-am-p1-record-from-case.md |
-| 3 | Editor depth (AD-04–07) | — | not started | — |
+| 3 | Editor depth (AD-04–07) | feat/am-p1-editor-depth | pushed, done | scratchpad/pr-am-p1-editor-depth.md |
 | 4 | Data and browsers (PB-06, PB-04) | — | not started | — |
 | 5 | Evidence (PB-03, RS-02, GV-02, RS-03) | — | not started | — |
 | 6 | Debug playback (PB-01, PB-02) | — | not started | — |
@@ -72,9 +72,25 @@ am-16-environment-secrets → am-rs01-automation-results → am-p1-authoring-ui
 - New e2e: `npm run e2e:record-case` (run it in later slices too).
 - Note: backend/testPlanExecutionService in the worktree needs `npm install --no-package-lock` (done) for its live suites.
 
-### 3. Editor depth (AD-04–07)
-- Branch: feat/am-p1-editor-depth (on feat/am-p1-record-from-case).
-- Next step: move scratchpad draft-s3-design.md into docs/superpowers/specs/2026-12-26-am-p1-editor-depth-design.md, plan, build.
+### 3. Editor depth (AD-04–07) — DONE, pushed 2026-12-26
+- Branch: feat/am-p1-editor-depth (on feat/am-p1-record-from-case). Head 07abbc8.
+- Compare: https://github.com/arun-vedan/TestManagement/compare/feat/am-p1-record-from-case...feat/am-p1-editor-depth
+- PR body: /private/tmp/claude-501/-Users-arunganesha-srckubetest/bada8e10-b75d-4d24-a2ee-332f750565b9/scratchpad/pr-am-p1-editor-depth.md
+- Design: docs/superpowers/specs/2026-12-26-am-p1-editor-depth-design.md
+- Rulings (in requirements doc): step groups = automation of shared steps, expanded at queue time; wait behind Advanced,
+  fixed waits ≤60 s linted >10 s; count on first locator; capture into vars; new keywords Playwright-only until slice 10.
+- Deferred minors: lint noise for groups (env/no-assertion/vars inside groups); older agents can claim new-keyword
+  jobs (no keyword:* capabilities); fixed wait ignores cancel; expect.value raw error on non-inputs; save doesn't warn
+  on wrong-app group / missing params; element usage ignores groups. SLICE 10 MUST add "new keywords on Selenium" lint.
+- Live on merge: automationService group routes + new keywords on save; frontend editor rows, Insert value, Advanced,
+  Automate on shared steps.
+
+### 4. Data and browsers (PB-06, PB-04)
+- Branch: feat/am-p1-data-browsers (on feat/am-p1-editor-depth).
+- Next step: design. Plan: one job per dataset row (orchestrator fetches the case's dataset rows via testRepo with the
+  caller token), each result an iteration row (consumer keyed by a batch id; named run fills the matching iteration);
+  per-job browser + headed flag; Run panel picks browser, headed, data (all rows / row k / none) and a named run (new
+  testPlanExecution read route listing runs that hold the case). Lint's data-row warning goes away when Run carries rows.
 
 ## Tooling (scratchpad, session bada8e10)
 - swap-to-branch.sh / restore-main.sh / kong-probe.sh + kong-paths.txt + kong-baseline-main.txt
