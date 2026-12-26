@@ -13,16 +13,23 @@ import {
     listRunEnvironments,
     getAutomationResults,
     errorMessage,
-    isUnavailable
+    isUnavailable,
+    createElement,
+    updateElementLocators,
+    deleteElement,
+    getElementUsage,
+    getUsageCounts
 } from '../automationApi';
 
 jest.mock('../axios', () => ({
     __esModule: true,
-    default: { get: jest.fn(), post: jest.fn() }
+    default: { get: jest.fn(), post: jest.fn(), put: jest.fn(), delete: jest.fn() }
 }));
 
 const mockGet = axiosPrivate.get as jest.Mock;
 const mockPost = axiosPrivate.post as jest.Mock;
+const mockPut = axiosPrivate.put as jest.Mock;
+const mockDelete = axiosPrivate.delete as jest.Mock;
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -85,6 +92,31 @@ describe('api/automationApi.ts', () => {
         expect(mockGet).toHaveBeenLastCalledWith('/api/v1/run-environments');
         await getAutomationResults('TC-12');
         expect(mockGet).toHaveBeenLastCalledWith('/api/v1/testexecution/automation-results', { params: { testCaseId: 'TC-12' } });
+    });
+
+    it('createElement POSTs application, page, name and locators only', async () => {
+        mockPost.mockResolvedValueOnce({ data: { data: { elementId: 'EL-1' } } });
+        const locators = [{ strategy: 'testId', value: 'go' }];
+        expect(await createElement({ application: 'shop', page: 'Cart', name: 'Go', locators })).toEqual({ elementId: 'EL-1' });
+        expect(mockPost).toHaveBeenCalledWith('/api/v1/objectrepo/elements', { application: 'shop', page: 'Cart', name: 'Go', locators });
+    });
+
+    it('updateElementLocators PUTs the locators; deleteElement DELETEs', async () => {
+        const locators = [{ strategy: 'css', value: '#go' }];
+        mockPut.mockResolvedValueOnce({ data: { data: { elementId: 'EL-1', locators } } });
+        expect(await updateElementLocators('EL-1', locators)).toEqual({ elementId: 'EL-1', locators });
+        expect(mockPut).toHaveBeenCalledWith('/api/v1/objectrepo/elements/EL-1', { locators });
+        mockDelete.mockResolvedValueOnce({ data: { data: {} } });
+        await deleteElement('EL-1');
+        expect(mockDelete).toHaveBeenCalledWith('/api/v1/objectrepo/elements/EL-1');
+    });
+
+    it('getElementUsage and getUsageCounts GET the where-used routes', async () => {
+        mockGet.mockResolvedValue({ data: { data: [] } });
+        await getElementUsage('shop', 'Login.SignIn');
+        expect(mockGet).toHaveBeenLastCalledWith('/api/v1/automation/tests/usage', { params: { application: 'shop', element: 'Login.SignIn' } });
+        await getUsageCounts('shop');
+        expect(mockGet).toHaveBeenLastCalledWith('/api/v1/automation/tests/usage/counts', { params: { application: 'shop' } });
     });
 
     it('errorMessage gives the server error, or a plain fallback', () => {

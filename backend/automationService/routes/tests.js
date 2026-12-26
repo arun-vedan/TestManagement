@@ -18,6 +18,7 @@ function createTestsRouter({ protect, scope, authorizeFn, TestVersion, clients, 
   router.route('/').get(protect(), scope(), authorizeFn('read'), c.list);
   // Before '/:testCaseId', which would otherwise take "usage" as an id.
   router.route('/usage').get(protect(), scope(), authorizeFn('read'), c.usage);
+  router.route('/usage/counts').get(protect(), scope(), authorizeFn('read'), c.usageCounts);
   router.route('/:testCaseId').get(protect(), scope(), authorizeFn('read'), c.getLatest);
   router
     .route('/:testCaseId/versions')

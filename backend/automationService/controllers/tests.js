@@ -10,6 +10,16 @@ const { DownstreamError } = require('../lib/clients');
 const TC_RE = /^TC-[0-9]+$/;
 const VERSION_RE = /^[0-9]+$/;
 
+/** The steps of a spec that name the element, with their 0-based index. */
+function stepsUsing(spec, element) {
+  const found = [];
+  ((spec && spec.steps) || []).forEach((step, index) => {
+    const body = step[Object.keys(step)[0]];
+    if (body && body.element === element) found.push({ index, step });
+  });
+  return found;
+}
+
 /** The element names a spec's steps use, in first-use order. */
 function elementRefs(spec) {
   const names = [];
@@ -118,9 +128,26 @@ function createTestControllers({ TestVersion, clients, auditFn }) {
     for (const testCaseId of ids) {
       const latest = await latestOf(req, testCaseId);
       if (latest && latest.application === application && latest.elementRefs.includes(element)) {
-        data.push({ testCaseId, version: latest.version });
+        data.push({ testCaseId, version: latest.version, steps: stepsUsing(latest.spec, element) });
       }
     }
+    res.status(200).json({ success: true, count: data.length, data });
+  });
+
+  // { element, tests } for each element of the application, counting each
+  // test case's latest version only, and only when it is for that application.
+  const usageCounts = asyncHandler(async (req, res, next) => {
+    const { application } = req.query;
+    if (typeof application !== 'string' || application.length === 0) return next(new ErrorResponse('application is required', 400));
+    const all = await TestVersion.find(scoped(req)).select('testCaseId version application elementRefs');
+    const latest = new Map();
+    for (const v of all) if (!latest.has(v.testCaseId) || latest.get(v.testCaseId).version < v.version) latest.set(v.testCaseId, v);
+    const counts = new Map();
+    for (const v of latest.values()) {
+      if (v.application !== application) continue;
+      for (const name of v.elementRefs || []) counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    const data = [...counts.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([element, tests]) => ({ element, tests }));
     res.status(200).json({ success: true, count: data.length, data });
   });
 
@@ -148,7 +175,7 @@ function createTestControllers({ TestVersion, clients, auditFn }) {
     res.status(200).json({ success: true, data: found });
   });
 
-  return { save, list, usage, getLatest, versions, getVersion };
+  return { save, list, usage, usageCounts, getLatest, versions, getVersion };
 }
 
 module.exports = { createTestControllers, elementRefs, TC_RE };

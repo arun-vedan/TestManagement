@@ -151,7 +151,7 @@ describe('automationService tenant isolation (WP-117, release-blocking)', () => 
   describe('1b. Automated tests (AD-01): a project-A caller cannot read or save onto project-B tests', () => {
     let caseInB;
     let caseMongoIdInB;
-    const spec = (testCase) => ({ spec: 'srckube/v1', testCase, application: 'iso-app', steps: [{ open: { url: 'https://example.com' } }] });
+    const spec = (testCase) => ({ spec: 'srckube/v1', testCase, application: 'iso-app', steps: [{ open: { url: 'https://example.com' } }, { click: { element: 'Iso.Button' } }] });
 
     beforeAll(async () => {
       const tc = await postWithCacheRetry(client, '/api/v1/testrepo', { TestCaseSummary: 'AD-01 isolation case of B', TestCaseDescription: 'x' }, withScope(projectBId));
@@ -178,6 +178,16 @@ describe('automationService tenant isolation (WP-117, release-blocking)', () => 
       const resp = await client.post(`/api/v1/automation/tests/${caseInB}/versions`, { spec: spec(caseInB), baseVersion: 0 }, withScope(projectAId));
       expect(resp.status).toBe(404);
       expect(resp.data.error).toBe(`No test case ${caseInB} in this project`);
+    });
+
+    it("A sees none of B's element usage (OR-03)", async () => {
+      const counts = await client.get('/api/v1/automation/tests/usage/counts?application=iso-app', withScope(projectAId));
+      expect(counts.status).toBe(200);
+      expect(counts.data.data.some((r) => r.element === 'Iso.Button')).toBe(false);
+      const usage = await client.get('/api/v1/automation/tests/usage?application=iso-app&element=Iso.Button', withScope(projectAId));
+      expect(usage.data.data.some((r) => r.testCaseId === caseInB)).toBe(false);
+      const own = await client.get('/api/v1/automation/tests/usage/counts?application=iso-app', withScope(projectBId));
+      expect(own.data.data).toContainEqual({ element: 'Iso.Button', tests: 1 });
     });
 
     it("B still has exactly its own version", async () => {

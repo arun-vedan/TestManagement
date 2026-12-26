@@ -25,8 +25,10 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import AddIcon from '@mui/icons-material/Add';
 import CloseIcon from '@mui/icons-material/Close';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ElementPicker } from './ElementPicker';
+import { ElementFormDialog } from './ElementFormDialog';
+import WidgetsOutlinedIcon from '@mui/icons-material/WidgetsOutlined';
 import { Element, TestVersion, errorMessage, errorStatus, listElements, saveVersion } from '../../api/automationApi';
 import {
     AutomationSpec,
@@ -39,6 +41,8 @@ import {
     blankStep,
     describeStep,
     isEditable,
+    setStepElement,
+    stepElement,
     stepKeyword,
     switchKeyword
 } from '../../automation/spec';
@@ -138,6 +142,9 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
     const [saveError, setSaveError] = useState<{ message: string; conflict: boolean } | null>(null);
     const [saving, setSaving] = useState(false);
     const [confirmClose, setConfirmClose] = useState(false);
+    // OR-01: the step whose New element dialog is open.
+    const [creatingFor, setCreatingFor] = useState<number | null>(null);
+    const queryClient = useQueryClient();
 
     useEffect(() => {
         if (!open) return;
@@ -154,7 +161,8 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
     const dirty = application !== initialApplication || JSON.stringify(steps) !== JSON.stringify(initialSteps);
     const requestClose = () => (dirty ? setConfirmClose(true) : onClose());
 
-    const elementsQuery = useQuery({ queryKey: ['automation', getCurrentProjectId(), 'elements'], queryFn: () => listElements(), enabled: open, staleTime: 30_000 });
+    const elementsKey = ['automation', getCurrentProjectId(), 'elements'];
+    const elementsQuery = useQuery({ queryKey: elementsKey, queryFn: () => listElements(), enabled: open, staleTime: 30_000 });
     const allElements = useMemo(() => elementsQuery.data ?? [], [elementsQuery.data]);
     const applications = useMemo(() => Array.from(new Set(allElements.map((e) => e.application))).sort(), [allElements]);
     const elements = useMemo(() => allElements.filter((e) => e.application === application), [allElements, application]);
@@ -258,6 +266,17 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
                                                     ))}
                                                 </TextField>
                                                 <StepFields step={step} elements={elements} onChange={(s) => update(i, s)} />
+                                                {stepElement(step) !== undefined ? (
+                                                    <IconButton
+                                                        size="small"
+                                                        aria-label={`New element for step ${i + 1}`}
+                                                        title="New element"
+                                                        disabled={!application.trim()}
+                                                        onClick={() => setCreatingFor(i)}
+                                                    >
+                                                        <WidgetsOutlinedIcon fontSize="small" />
+                                                    </IconButton>
+                                                ) : null}
                                             </>
                                         ) : (
                                             <>
@@ -353,6 +372,19 @@ export function StepEditorDialog({ open, testCaseId, initialSpec, baseVersion, e
                     ) : null}
                 </Box>
             </Box>
+            <ElementFormDialog
+                open={creatingFor !== null}
+                elements={allElements}
+                application={application.trim()}
+                onClose={() => setCreatingFor(null)}
+                onCreated={(created) => {
+                    const i = creatingFor;
+                    setCreatingFor(null);
+                    queryClient.setQueryData<Element[]>(elementsKey, (old) => [...(old ?? []), created]);
+                    queryClient.invalidateQueries({ queryKey: elementsKey });
+                    if (i !== null) setSteps((prev) => prev.map((p, j) => (j === i ? setStepElement(p, `${created.page}.${created.name}`) : p)));
+                }}
+            />
             <Dialog open={confirmClose} onClose={() => setConfirmClose(false)} PaperProps={{ role: 'alertdialog', 'aria-labelledby': 'discard-title' } as object}>
                 <DialogTitle id="discard-title">Discard your changes?</DialogTitle>
                 <DialogActions>

@@ -75,7 +75,14 @@ describe('automationService tests (live)', () => {
     const banner = await client.get(`/api/v1/automation/tests/usage?application=${APP}&element=Home.Banner`, auth());
     expect(banner.data.data).toEqual([]);
     const emailUse = await client.get(`/api/v1/automation/tests/usage?application=${APP}&element=Login.Email`, auth());
-    expect(emailUse.data.data).toEqual([{ testCaseId, version: 2 }]);
+    expect(emailUse.data.data).toEqual([{ testCaseId, version: 2, steps: [{ index: 1, step: steps[1] }] }]);
+
+    // OR-03: counts per element, latest versions of this application only.
+    const counts = await client.get(`/api/v1/automation/tests/usage/counts?application=${APP}`, auth());
+    expect(counts.status).toBe(200);
+    expect(counts.data.data).toEqual([{ element: 'Login.Email', tests: 1 }]);
+    const none = await client.get(`/api/v1/automation/tests/usage/counts?application=${APP}-other`, auth());
+    expect(none.data.data).toEqual([]);
   });
 
   it('two saves racing from the same version: exactly one is stored', async () => {

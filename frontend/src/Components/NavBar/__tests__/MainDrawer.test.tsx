@@ -33,6 +33,7 @@ function renderDrawerAppAt(initialPath: string) {
                     <Route path="/projects/:projectId/dashboard" element={<MainDrawer><div data-testid="landed-home">home</div></MainDrawer>} />
                     <Route path="/projects/:projectId/workbench/:module" element={<MainDrawer><div data-testid="landed-workbench">workbench</div></MainDrawer>} />
                     <Route path="/projects" element={<MainDrawer><div data-testid="landed-projects">projects</div></MainDrawer>} />
+                    <Route path="/projects/:projectId/automation/elements" element={<MainDrawer><div data-testid="landed-object-repository">elements</div></MainDrawer>} />
                     <Route path="/projects/:projectId/reports" element={<MainDrawer><div data-testid="landed-reports">reports</div></MainDrawer>} />
                     <Route path="/projects/:projectId/settings" element={<MainDrawer><div data-testid="landed-settings">settings</div></MainDrawer>} />
                 </Routes>
@@ -47,7 +48,8 @@ function renderDrawerAppAt(initialPath: string) {
 // it.each block asserting their absence is deliberately unchanged (WP-F18b
 // Task 4 adds 'Releases' to that same retired list -- see this file's
 // header comment).
-const RETAINED_LABELS = ['Home', 'Workbench', 'Projects', 'Reports', 'Settings'];
+// OR-01 (automation Phase 1) adds 'Object repository', another area entry.
+const RETAINED_LABELS = ['Home', 'Workbench', 'Object repository', 'Projects', 'Reports', 'Settings'];
 
 describe('MainDrawer (WP-078 Part A) — retained destinations only', () => {
     // The drawer starts COLLAPSED at the owner's request. WP-F19 had made it
@@ -78,7 +80,7 @@ describe('MainDrawer (WP-078 Part A) — retained destinations only', () => {
         });
     });
 
-    it('renders exactly Home, Workbench, Projects, Reports, Settings -- no more, no less', () => {
+    it('renders exactly Home, Workbench, Object repository, Projects, Reports, Settings -- no more, no less', () => {
         renderDrawerAppAt('/projects/1/dashboard');
 
         RETAINED_LABELS.forEach((label) => {
@@ -102,6 +104,7 @@ describe('MainDrawer (WP-078 Part A) — retained destinations only', () => {
     it.each([
         ['Home', 'landed-home'],
         ['Workbench', 'landed-workbench'],
+        ['Object repository', 'landed-object-repository'],
         ['Reports', 'landed-reports'],
         ['Settings', 'landed-settings'],
     ])('clicking "%s" navigates to its project-scoped route', (label, testId) => {

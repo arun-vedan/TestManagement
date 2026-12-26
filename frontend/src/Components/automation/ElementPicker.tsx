@@ -3,8 +3,8 @@ import { Autocomplete, TextField } from '@mui/material';
 import { Element } from '../../api/automationApi';
 
 // AD-03: steps name elements from the object repository, never raw selectors.
-// No free text: an element is created by the recorder (or, later, the object
-// repository screen). A name the repository no longer has stays visible so the
+// No free text: an element is created by the recorder, the object repository
+// screen, or the editor's New element button beside this picker. A name the repository no longer has stays visible so the
 // author can see what to replace; lint flags it.
 
 export interface ElementPickerProps {

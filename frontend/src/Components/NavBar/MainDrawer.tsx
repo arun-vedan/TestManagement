@@ -29,6 +29,7 @@ import FolderIcon from '@mui/icons-material/Folder';
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import SettingsIcon from '@mui/icons-material/Settings';
 import GridViewIcon from '@mui/icons-material/GridView';
+import WidgetsOutlinedIcon from '@mui/icons-material/WidgetsOutlined';
 import { getCurrentProjectId } from '../../currentProject';
 import { brand } from '../../brand';
 import { tokens } from '../../Theme/tokens';
@@ -243,6 +244,8 @@ export default function MainDrawer({ children, fillHeight = false }: LayoutProps
     // under mismatched labels, which is the confusion that decision fixed and
     // this does not reintroduce. Lands on module 1; the rail takes over there.
     { key: 'Workbench', label: 'Workbench', to: `${base}/workbench/testcases`, icon: <GridViewIcon />, selected: (p) => p.startsWith(`${base}/workbench`) },
+    // OR-01 (automation Phase 1): the elements automated tests act on.
+    { key: 'ObjectRepository', label: 'Object repository', to: `${base}/automation/elements`, icon: <WidgetsOutlinedIcon />, selected: (p) => p.startsWith(`${base}/automation/elements`) },
     { key: 'Projects', label: 'Projects', to: '/projects', icon: <FolderIcon />, selected: (p) => p === '/projects' },
     { key: 'Reports', label: 'Reports', to: `${base}/reports`, icon: <AssessmentIcon />, selected: (p) => p === `${base}/reports` },
     { key: 'Settings', label: 'Settings', to: `${base}/settings`, icon: <SettingsIcon />, selected: (p) => p.startsWith(`${base}/settings`) },

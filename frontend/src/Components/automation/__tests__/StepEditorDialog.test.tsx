@@ -12,6 +12,16 @@ jest.mock('../../../api/automationApi', () => {
     const actual = jest.requireActual('../../../api/automationApi');
     return { ...actual, listElements: jest.fn(), saveVersion: jest.fn() };
 });
+// OR-01: the picker can create an element; the dialog has its own tests.
+jest.mock('../ElementFormDialog', () => ({
+    ElementFormDialog: (p: any) =>
+        p.open ? (
+            <div role="dialog" aria-label="new element">
+                app={p.application}
+                <button onClick={() => p.onCreated({ elementId: 'EL-9', application: p.application, page: 'Cart', name: 'Checkout', locators: [] })}>fake create</button>
+            </div>
+        ) : null
+}));
 
 const mockListElements = listElements as jest.Mock;
 const mockSave = saveVersion as jest.Mock;
@@ -215,5 +225,25 @@ describe('StepEditorDialog', () => {
         expect(await screen.findByText('bad element')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Move step 2 up' }));
         expect(screen.queryByText('bad element')).not.toBeInTheDocument();
+    });
+
+    it("a step's New element creates one in the test's application and puts it on that step", async () => {
+        renderEditor();
+        await waitFor(() => expect(mockListElements).toHaveBeenCalled());
+        fireEvent.click(screen.getByRole('button', { name: 'New element for step 2' }));
+        const dialog = screen.getByRole('dialog', { name: 'new element' });
+        expect(dialog).toHaveTextContent('app=shop');
+        fireEvent.click(within(dialog).getByRole('button', { name: 'fake create' }));
+        expect(screen.queryByRole('dialog', { name: 'new element' })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Save new version' }));
+        await waitFor(() => expect(mockSave).toHaveBeenCalled());
+        expect(lastSavedSpec().steps[1]).toEqual({ click: { element: 'Cart.Checkout' } });
+    });
+
+    it('New element waits for an application', async () => {
+        renderEditor({ initialSpec: null, baseVersion: 0 });
+        fireEvent.change(screen.getByRole('textbox', { name: 'URL' }), { target: { value: 'x' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Add step' }));
+        expect(screen.getByRole('button', { name: 'New element for step 2' })).toBeDisabled();
     });
 });

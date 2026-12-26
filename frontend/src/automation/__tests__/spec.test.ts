@@ -1,6 +1,6 @@
 // AD-02: steps read as plain sentences, and the editor builds them from a
 // keyword plus typed fields.
-import { describeStep, blankStep, switchKeyword, isEditable, stepKeyword, stepElement, EDITABLE_KEYWORDS, Step } from '../spec';
+import { describeStep, blankStep, switchKeyword, setStepElement, isEditable, stepKeyword, stepElement, EDITABLE_KEYWORDS, Step } from '../spec';
 
 describe('describeStep', () => {
     const cases: Array<[Step, string]> = [
@@ -49,5 +49,16 @@ describe('step helpers', () => {
         expect(isEditable({ click: { element: 'A.b' } })).toBe(true);
         expect(isEditable({ apiRequest: { method: 'GET', url: '/x' } })).toBe(false);
         expect(isEditable({ expectValue: { of: 'x', equals: 1 } })).toBe(false);
+    });
+});
+
+describe('setStepElement', () => {
+    it('replaces the element and keeps every other field', () => {
+        expect(setStepElement({ fill: { element: '', value: 'x' } }, 'Cart.Qty')).toEqual({ fill: { element: 'Cart.Qty', value: 'x' } });
+        expect(setStepElement({ expect: { element: 'A.B', contains: 'hi' } }, 'C.D')).toEqual({ expect: { element: 'C.D', contains: 'hi' } });
+    });
+
+    it('leaves a step with no element unchanged', () => {
+        expect(setStepElement({ open: { url: 'u' } }, 'C.D')).toEqual({ open: { url: 'u' } });
     });
 });

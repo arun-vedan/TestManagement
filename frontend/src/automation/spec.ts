@@ -85,6 +85,14 @@ export function switchKeyword(step: Step, keyword: EditableKeyword): Step {
     return blankStep(keyword, stepElement(step) ?? '');
 }
 
+/** The same step naming another element; a step with no element is returned as it is. */
+export function setStepElement(step: Step, element: string): Step {
+    const keyword = stepKeyword(step);
+    const body = (step as unknown as Record<string, Record<string, unknown>>)[keyword];
+    if (!body || typeof body.element !== 'string') return step;
+    return { [keyword]: { ...body, element } } as unknown as Step;
+}
+
 const quoted = (v: unknown) => JSON.stringify(v);
 
 export function describeStep(step: Step): string {

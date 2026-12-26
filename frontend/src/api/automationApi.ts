@@ -1,5 +1,5 @@
 import axiosPrivate from './axios';
-import { AutomationSpec } from '../automation/spec';
+import { AutomationSpec, Step } from '../automation/spec';
 
 // Automation authoring UI (Phase 1): the stored-test routes (automationService,
 // AD-01/AD-11), elements (objectRepo, OR-01), jobs, runners and environment
@@ -124,6 +124,34 @@ export const saveVersion = async (
 
 export const listElements = async (application?: string): Promise<Element[]> =>
     (await axiosPrivate.get('/api/v1/objectrepo/elements', { params: application ? { application } : {} })).data.data;
+
+export const createElement = async (body: { application: string; page: string; name: string; locators: Locator[] }): Promise<Element> =>
+    (await axiosPrivate.post('/api/v1/objectrepo/elements', {
+        application: body.application,
+        page: body.page,
+        name: body.name,
+        locators: body.locators
+    })).data.data;
+
+export const updateElementLocators = async (elementId: string, locators: Locator[]): Promise<Element> =>
+    (await axiosPrivate.put(`/api/v1/objectrepo/elements/${encodeURIComponent(elementId)}`, { locators })).data.data;
+
+export const deleteElement = async (elementId: string): Promise<void> => {
+    await axiosPrivate.delete(`/api/v1/objectrepo/elements/${encodeURIComponent(elementId)}`);
+};
+
+/** A test case whose latest version uses an element, with the steps that name it (OR-03). */
+export interface ElementUsage {
+    testCaseId: string;
+    version: number;
+    steps: Array<{ index: number; step: Step }>;
+}
+
+export const getElementUsage = async (application: string, element: string): Promise<ElementUsage[]> =>
+    (await axiosPrivate.get('/api/v1/automation/tests/usage', { params: { application, element } })).data.data;
+
+export const getUsageCounts = async (application: string): Promise<Array<{ element: string; tests: number }>> =>
+    (await axiosPrivate.get('/api/v1/automation/tests/usage/counts', { params: { application } })).data.data;
 
 export const queueJob = async (body: { testCaseId: string; version: number; environmentId?: string | null }): Promise<Job> => {
     const { environmentId, ...rest } = body;

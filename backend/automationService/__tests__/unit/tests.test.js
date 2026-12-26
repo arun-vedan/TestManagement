@@ -382,7 +382,7 @@ describe('where used (OR-03)', () => {
     await save(app, 'TC-2', { spec: loginSpec({ testCase: 'TC-2' }), baseVersion: 0 });
     const resp = await request(app).get(`${BASE}/usage?application=web-shop&element=Home.Banner`);
     expect(resp.status).toBe(200);
-    expect(resp.body.data).toEqual([{ testCaseId: 'TC-1', version: 1 }, { testCaseId: 'TC-2', version: 1 }]);
+    expect(resp.body.data.map((r) => [r.testCaseId, r.version])).toEqual([['TC-1', 1], ['TC-2', 1]]);
   });
 
   test('a test whose latest version dropped the element is no longer listed', async () => {
@@ -392,7 +392,7 @@ describe('where used (OR-03)', () => {
     const resp = await request(app).get(`${BASE}/usage?application=web-shop&element=Home.Banner`);
     expect(resp.body.data).toEqual([]);
     const still = await request(app).get(`${BASE}/usage?application=web-shop&element=Login.Email`);
-    expect(still.body.data).toEqual([{ testCaseId: 'TC-1', version: 2 }]);
+    expect(still.body.data.map((r) => [r.testCaseId, r.version])).toEqual([['TC-1', 2]]);
   });
 
   test('the same element name in another application or project does not count', async () => {
@@ -408,5 +408,55 @@ describe('where used (OR-03)', () => {
     const { app } = buildApp();
     expect((await request(app).get(`${BASE}/usage?element=Home.Banner`)).status).toBe(400);
     expect((await request(app).get(`${BASE}/usage?application=web-shop`)).status).toBe(400);
+  });
+
+  test('each row carries the steps of the latest version that name the element', async () => {
+    const { app } = buildApp();
+    const steps = [...loginSpec().steps, { click: { element: 'Login.SignIn' } }];
+    await save(app, 'TC-1', { spec: loginSpec({ steps }), baseVersion: 0 });
+    const resp = await request(app).get(`${BASE}/usage?application=web-shop&element=Login.SignIn`);
+    expect(resp.body.data).toEqual([
+      { testCaseId: 'TC-1', version: 1, steps: [{ index: 2, step: { click: { element: 'Login.SignIn' } } }, { index: 4, step: { click: { element: 'Login.SignIn' } } }] }
+    ]);
+  });
+});
+
+describe('usage counts (OR-03)', () => {
+  test('counts the tests whose latest version uses each element of the application', async () => {
+    const { app } = buildApp();
+    await save(app);
+    await save(app, 'TC-2', { spec: loginSpec({ testCase: 'TC-2' }), baseVersion: 0 });
+    await save(app, 'TC-2', { spec: loginSpec({ testCase: 'TC-2', steps: loginSpec().steps.slice(0, 2) }), baseVersion: 1 });
+    const resp = await request(app).get(`${BASE}/usage/counts?application=web-shop`);
+    expect(resp.status).toBe(200);
+    expect(resp.body.data).toEqual([
+      { element: 'Home.Banner', tests: 1 },
+      { element: 'Login.Email', tests: 2 },
+      { element: 'Login.SignIn', tests: 1 }
+    ]);
+  });
+
+  test('a test whose latest version moved to another application, or another project, does not count', async () => {
+    const store = memoryStore(TestVersion, { unique: UNIQUE });
+    await save(buildApp({ projectId: 8, store }).app);
+    const { app } = buildApp({ store });
+    await save(app, 'TC-2', { spec: loginSpec({ testCase: 'TC-2' }), baseVersion: 0 });
+    await save(app, 'TC-2', { spec: loginSpec({ testCase: 'TC-2', application: 'back-office' }), baseVersion: 1 });
+    const resp = await request(app).get(`${BASE}/usage/counts?application=web-shop`);
+    expect(resp.body.data).toEqual([]);
+    const other = await request(app).get(`${BASE}/usage/counts?application=back-office`);
+    expect(other.body.data.map((r) => r.element)).toEqual(['Home.Banner', 'Login.Email', 'Login.SignIn']);
+  });
+
+  test('application is required', async () => {
+    const { app } = buildApp();
+    expect((await request(app).get(`${BASE}/usage/counts`)).status).toBe(400);
+  });
+
+  test('needs read, and is not taken for a test case id', async () => {
+    const { app, order } = buildApp({ role: 'viewer' });
+    const resp = await request(app).get(`${BASE}/usage/counts?application=web-shop`);
+    expect(resp.status).toBe(200);
+    expect(order).toEqual(['protect', 'scope', 'authorize:read']);
   });
 });

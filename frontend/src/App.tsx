@@ -30,6 +30,7 @@ import Projects from './Pages/projects'
 // WP-132 — invitation landing page, reached from the link in an invite mail.
 import AcceptInvite from './Pages/acceptInvite';
 import Reports from './Pages/reports'
+import ObjectRepository from './Pages/objectRepository'
 import ProjectRouteLayout from './Layouts/ProjectRouteLayout';
 import LegacyRedirect from './Layouts/LegacyRedirect';
 import SettingsShell from './Pages/settings';
@@ -154,6 +155,8 @@ function App() {
                               verified checklist. */}
                           <Route path="releases" element={<WorkbenchModuleRedirect module="releases" />} />
                           <Route path="reports" element={<Reports />} />
+                          {/* OR-01..OR-03 (automation Phase 1) -- the object repository. */}
+                          <Route path="automation/elements" element={<ObjectRepository />} />
                           {/* WP-072 -- new workbench shell, shipped alongside the routes
                               above (strangler approach). :entityId is optional: the URL
                               names the active tab per spec §3.2, an open panel with no

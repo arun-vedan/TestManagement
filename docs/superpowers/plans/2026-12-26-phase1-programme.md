@@ -1,0 +1,55 @@
+# Phase 1 programme ledger (automation module)
+
+Started 2026-12-26. The brief: finish Phase 1 slice by slice (12 slices) until only Gate 1 is left.
+After a context reset, read this file and memory (`automation-module-planned.md`) first, then carry on from **Next step**.
+
+- Requirements doc: https://claude.ai/artifact/RwWe7YW6eH8y9TrqdtrfGp (Open questions table holds the rulings).
+- Worktree: `/Users/arunganesha/srckubetest/.claude/worktrees/am-phase0`. Never work in the main checkout.
+- Compare links: `https://github.com/<owner>/<repo>/compare/<base>...<branch>` (repo from `git remote get-url origin`).
+- Standing rules: never merge or push main (deploy.yml = production); GR-2 no history rewrites; GR-7 additive schema;
+  `git diff --cached --stat` before each commit; message srckubetest-9d before swapping shared containers and after restoring.
+- Each slice: design in `docs/superpowers/specs/`, plan in `docs/superpowers/plans/`, TDD, unit + live suites
+  (orchestrator `--runInBand`), `npm run e2e -- --stored --runs 20 --cancel-one`, `npm run e2e:record`,
+  browser check on :3000 with screenshots, one Opus whole-branch review, restore stack, push, PR body in scratchpad.
+
+## Stack (before this programme)
+am-phase0 → phase0-followup → p1-agent → p1-stored-tests → p1-spec-fixes → p1-recorder → am-06-permissions →
+am-16-environment-secrets → am-rs01-automation-results → am-p1-authoring-ui
+
+## Carried-in deferred minors (from am-p1-authoring-ui and am-rs01)
+- Results query scans a project's runs (only projectId indexed).
+- No Retry after a polling error in the run panel.
+- releaseService environment list failure → "No environment".
+- Lint environment picked before run settings load keeps empty names.
+- Step rows keyed by index.
+- act() warnings in component tests.
+- Orchestrator live suites fail in parallel (run --runInBand).
+- `frontend/e2e/auth/persona.ts` "already a member" failure.
+- rs01: duplicate XADDs in bursts; sweeper stale query unindexed; no outbox backlog metric; late result can overwrite a
+  manual verdict; Run-N number skip on duplicate-create race; own runs sort by delivery time; no mocked consumer retry tests.
+
+## Slices
+
+| # | Slice | Branch | Status | PR body |
+|---|---|---|---|---|
+| 1 | Object repository UI (OR-01–04) | feat/am-p1-object-repository | in progress | — |
+| 2 | Record from a test case (RC-01, RC-04, RC-05) | — | not started | — |
+| 3 | Editor depth (AD-04–07) | — | not started | — |
+| 4 | Data and browsers (PB-06, PB-04) | — | not started | — |
+| 5 | Evidence (PB-03, RS-02, GV-02, RS-03) | — | not started | — |
+| 6 | Debug playback (PB-01, PB-02) | — | not started | — |
+| 7 | API testing (AP-01–05, RC-07) | — | not started | — |
+| 8 | Suites and execution (EX-01/02/04/05/06/07) | — | not started | — |
+| 9 | CI (CI-01–07, CI-09) | — | not started | — |
+| 10 | Selenium engine (WE-01–05) | — | not started | — |
+| 11 | Governance closeout (GV-03, GV-04, minors) | — | not started | — |
+| 12 | Phase 1 readiness (prod prep, Gate 1 script) | — | not started | — |
+
+## Slice details
+
+### 1. Object repository UI
+- Branch: feat/am-p1-object-repository (on feat/am-p1-authoring-ui).
+- Design: docs/superpowers/specs/2026-12-26-am-p1-object-repository-design.md
+- Rulings: see design.
+- Deferred minors: —
+- Next step: build per plan docs/superpowers/plans/2026-12-26-am-p1-object-repository.md
